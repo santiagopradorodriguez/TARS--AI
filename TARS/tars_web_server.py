@@ -259,6 +259,159 @@ def _get_allowed_download_roots():
             roots.append(Path(entry).resolve())
     return roots
 
+
+_CONVO_IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".avif"}
+_CONVO_VIDEO_EXTS = {".mp4", ".webm", ".mov", ".mkv", ".m4v", ".ogv"}
+_CONVO_AUDIO_EXTS = {".wav", ".mp3", ".ogg", ".m4a", ".flac", ".aac", ".opus"}
+_ALLOWED_CONVO_MEDIA_EXTS = _CONVO_IMAGE_EXTS | _CONVO_VIDEO_EXTS | _CONVO_AUDIO_EXTS
+_SENSITIVE_FILENAME_PATTERNS = (
+    ".env", "tars_auth_token", "id_rsa", "id_ed25519", "authorized_keys", "shadow", "passwd"
+)
+_SENSITIVE_SUFFIXES = {".key", ".pem", ".p12", ".pfx", ".keystore", ".jks", ".kdbx"}
+_REFERENCED_CONVO_MEDIA_LOCK = threading.Lock()
+_REFERENCED_CONVO_MEDIA_PATHS = {}
+_REFERENCED_CONVO_SCAN_TS = 0.0
+_MAX_REFERENCED_MEDIA_ENTRIES = 2000
+
+
+def _is_sensitive_download_path(resolved: Path) -> bool:
+    try:
+        resolved_str = str(resolved)
+        parts = [p.lower() for p in resolved.parts]
+        blocked_top = {"/etc", "/proc", "/sys", "/dev", "/root"}
+        for b in blocked_top:
+            if resolved_str == b or resolved_str.startswith(b + "/"):
+                return True
+        home = Path.home().resolve()
+        for rel_dir in (".ssh", ".gnupg", ".aws", ".kube"):
+            sec_dir = (home / rel_dir).resolve()
+            if resolved == sec_dir or sec_dir in resolved.parents:
+                return True
+        name_low = resolved.name.lower()
+        if resolved.suffix.lower() in _SENSITIVE_SUFFIXES:
+            return True
+        if any(pat in name_low for pat in _SENSITIVE_FILENAME_PATTERNS):
+            return True
+        if ".system_generated" in parts:
+            return True
+    except Exception:
+        return True
+    return False
+
+
+def _register_referenced_media_path(raw_path: str) -> str:
+    if not raw_path or not isinstance(raw_path, str):
+        return ""
+    clean_p = raw_path.split("#")[0].strip()
+    if clean_p.startswith("file://"):
+        clean_p = clean_p.replace("file://", "", 1)
+    if not clean_p or "\x00" in clean_p or not os.path.isabs(clean_p):
+        return ""
+    if ".." in Path(clean_p).parts:
+        return ""
+    try:
+        resolved = Path(clean_p).resolve(strict=True)
+    except OSError:
+        return ""
+    if not resolved.is_file():
+        return ""
+    if resolved.suffix.lower() not in _ALLOWED_CONVO_MEDIA_EXTS:
+        return ""
+    if _is_sensitive_download_path(resolved):
+        return ""
+    key = str(resolved)
+    now = time.time()
+    with _REFERENCED_CONVO_MEDIA_LOCK:
+        _REFERENCED_CONVO_MEDIA_PATHS[key] = now
+        if len(_REFERENCED_CONVO_MEDIA_PATHS) > _MAX_REFERENCED_MEDIA_ENTRIES:
+            oldest = sorted(_REFERENCED_CONVO_MEDIA_PATHS.items(), key=lambda kv: kv[1])
+            for old_k, _ in oldest[: len(oldest) - _MAX_REFERENCED_MEDIA_ENTRIES]:
+                _REFERENCED_CONVO_MEDIA_PATHS.pop(old_k, None)
+    return key
+
+
+def _extract_media_paths_from_text(text: str):
+    if not text or not isinstance(text, str):
+        return []
+    import urllib.parse as _up
+    found = []
+    for m in re.findall(r'file://(/[^\)\s#"<>`]+)', text):
+        found.append(_up.unquote(m).split("#")[0].strip())
+    for m in re.findall(r'((?:/home|/tmp|/var|/opt|/mnt|/media)/[\w\-./ %]+?\.[a-zA-Z0-9]{2,5})(?=[\s\)"\'`<>\],;]|$)', text):
+        found.append(_up.unquote(m).strip())
+    return found
+
+
+def _refresh_active_convo_referenced_media(force: bool = False):
+    global _REFERENCED_CONVO_SCAN_TS
+    now = time.monotonic()
+    min_interval = 2.0 if force else 15.0
+    if now - _REFERENCED_CONVO_SCAN_TS < min_interval:
+        return
+    _REFERENCED_CONVO_SCAN_TS = now
+
+    brain_dir = os.path.expanduser("~/.gemini/antigravity/brain")
+    if not os.path.isdir(brain_dir):
+        return
+
+    candidates = []
+    try:
+        pinned_ids = _read_pinned_chats_cache() if "_read_pinned_chats_cache" in globals() else set()
+        for convo_id in os.listdir(brain_dir):
+            if convo_id.startswith(".") or convo_id == "tempmediaStorage" or len(convo_id) < 20:
+                continue
+            t_path = os.path.join(brain_dir, convo_id, ".system_generated", "logs", "transcript.jsonl")
+            if os.path.isfile(t_path):
+                try:
+                    mtime = os.path.getmtime(t_path)
+                    candidates.append((1 if convo_id in pinned_ids else 0, mtime, t_path))
+                except OSError:
+                    continue
+        candidates.sort(key=lambda item: (item[0], item[1]), reverse=True)
+        for _, _, t_path in candidates[:25]:
+            try:
+                with open(t_path, "rb") as f:
+                    f.seek(0, os.SEEK_END)
+                    size = f.tell()
+                    read_size = min(size, 1048576)
+                    f.seek(size - read_size)
+                    chunk = f.read(read_size).decode("utf-8", errors="ignore")
+                for p in _extract_media_paths_from_text(chunk):
+                    _register_referenced_media_path(p)
+            except Exception:
+                continue
+    except Exception:
+        pass
+
+
+def _is_allowed_antigravity_media(resolved: Path) -> bool:
+    if not resolved.is_file():
+        return False
+    if resolved.suffix.lower() not in _ALLOWED_CONVO_MEDIA_EXTS:
+        return False
+    if _is_sensitive_download_path(resolved):
+        return False
+
+    key = str(resolved)
+    with _REFERENCED_CONVO_MEDIA_LOCK:
+        if key in _REFERENCED_CONVO_MEDIA_PATHS:
+            return True
+
+    # Permitir archivos multimedia dentro de ~/.gemini/antigravity/brain/<convo_id>/
+    brain_root = Path(os.path.expanduser("~/.gemini/antigravity/brain")).resolve()
+    try:
+        if brain_root in resolved.parents:
+            rel = resolved.relative_to(brain_root)
+            if len(rel.parts) >= 2 and len(rel.parts[0]) >= 20 and not rel.parts[0].startswith("."):
+                _register_referenced_media_path(key)
+                return True
+    except Exception:
+        pass
+
+    _refresh_active_convo_referenced_media(force=True)
+    with _REFERENCED_CONVO_MEDIA_LOCK:
+        return key in _REFERENCED_CONVO_MEDIA_PATHS
+
 vosk.SetLogLevel(-1)
 vosk_model = None
 if os.path.exists(VOSK_MODEL_PATH):
@@ -686,13 +839,121 @@ def clean_chat_title(raw_title):
     return title[:50].strip()
 
 
-def get_chats_from_disk():
+PINNED_CHATS_CACHE_FILE = os.path.join(DEFAULT_CONFIG_DIR, "tars_pinned_chats.json")
+CHAT_LAST_USED_FILE = os.path.join(DEFAULT_CONFIG_DIR, "tars_chat_last_used.json")
+
+
+def _read_pinned_chats_cache():
+    try:
+        if os.path.exists(PINNED_CHATS_CACHE_FILE):
+            with open(PINNED_CHATS_CACHE_FILE, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if isinstance(data, list):
+                return {clean_convo_id(x) for x in data if clean_convo_id(x)}
+    except Exception:
+        pass
+    return set()
+
+
+def _write_pinned_chats_cache(pinned_ids):
+    try:
+        cleaned = sorted({clean_convo_id(x) for x in (pinned_ids or []) if clean_convo_id(x)})
+        with open(PINNED_CHATS_CACHE_FILE, "w", encoding="utf-8") as f:
+            json.dump(cleaned, f)
+    except Exception:
+        pass
+
+
+def _read_chat_last_used():
+    try:
+        if os.path.exists(CHAT_LAST_USED_FILE):
+            with open(CHAT_LAST_USED_FILE, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if isinstance(data, dict):
+                return {str(k): float(v) for k, v in data.items() if v}
+    except Exception:
+        pass
+    return {}
+
+
+def _touch_chat_last_used(chat_id):
+    cid = clean_convo_id(chat_id) or str(chat_id or "").strip()
+    if not cid:
+        return
+    try:
+        data = _read_chat_last_used()
+        data[cid] = time.time()
+        if len(data) > 200:
+            items = sorted(data.items(), key=lambda kv: kv[1], reverse=True)[:200]
+            data = dict(items)
+        with open(CHAT_LAST_USED_FILE, "w", encoding="utf-8") as f:
+            json.dump(data, f)
+    except Exception:
+        pass
+
+
+def _get_convo_disk_mtime(convo_id):
+    cid = clean_convo_id(convo_id)
+    if not cid:
+        return 0.0
+    brain_dir = os.path.expanduser("~/.gemini/antigravity/brain")
+    t_path = os.path.join(brain_dir, cid, ".system_generated", "logs", "transcript.jsonl")
+    if os.path.exists(t_path):
+        try:
+            return float(os.path.getmtime(t_path))
+        except OSError:
+            pass
+    c_dir = os.path.join(brain_dir, cid)
+    if os.path.isdir(c_dir):
+        try:
+            return float(os.path.getmtime(c_dir))
+        except OSError:
+            pass
+    return 0.0
+
+
+def _get_antigravity_pinned_ids_from_disk():
+    """Busca posibles metadatos locales de chats pineados en ~/.gemini/antigravity."""
+    found = set()
+    ag_dir = os.path.expanduser("~/.gemini/antigravity")
+    if not os.path.isdir(ag_dir):
+        return found
+    candidate_names = ("pinned_conversations.json", "pinned_chats.json", "pinned.json", "state.json")
+    for fname in candidate_names:
+        fpath = os.path.join(ag_dir, fname)
+        if not os.path.isfile(fpath):
+            continue
+        try:
+            with open(fpath, "r", encoding="utf-8", errors="ignore") as f:
+                raw = json.load(f)
+            if isinstance(raw, list):
+                for item in raw:
+                    cid = clean_convo_id(item.get("id") if isinstance(item, dict) else str(item))
+                    if cid:
+                        found.add(cid)
+            elif isinstance(raw, dict):
+                for key in ("pinned", "pinnedIds", "pinned_ids", "pinnedConversations", "pinned_conversations"):
+                    val = raw.get(key)
+                    if isinstance(val, list):
+                        for item in val:
+                            cid = clean_convo_id(item.get("id") if isinstance(item, dict) else str(item))
+                            if cid:
+                                found.add(cid)
+        except Exception:
+            continue
+    return found
+
+
+def get_chats_from_disk(pinned_ids=None):
     """Busca conversaciones de usuario en ~/.gemini/antigravity/brain excluyendo subagentes y tareas tecnicas."""
     brain_dir = os.path.expanduser("~/.gemini/antigravity/brain")
     if not os.path.exists(brain_dir):
         return []
 
+    pinned_set = {clean_convo_id(x) for x in (pinned_ids or []) if clean_convo_id(x)}
     chats = []
+    regular_count = 0
+    found_pinned = set()
     subagent_patterns = [
         "you are a ", "you are an ", "you are the ", "worker subagent",
         "tu misión como", "tu mision como", "resume work at",
@@ -719,6 +980,12 @@ def get_chats_from_disk():
         entries.sort(key=lambda x: x[0], reverse=True)
 
         for mtime, convo_id, transcript_path in entries:
+            is_pinned = convo_id in pinned_set
+            if regular_count >= 45 and not is_pinned:
+                if pinned_set and len(found_pinned) >= len(pinned_set):
+                    break
+                continue
+
             title = None
             is_subagent = False
             has_user_prompt = False
@@ -786,14 +1053,18 @@ def get_chats_from_disk():
             except Exception:
                 continue
 
-            if is_subagent or not has_user_prompt:
+            if not is_pinned and (is_subagent or not has_user_prompt):
                 continue
 
             if not title:
                 title = f"Conversacion {convo_id[:8]}"
 
-            chats.append({"id": convo_id, "title": title, "mtime": mtime})
-            if len(chats) >= 45:
+            chats.append({"id": convo_id, "title": title, "mtime": mtime, "pinned": is_pinned})
+            if is_pinned:
+                found_pinned.add(convo_id)
+            else:
+                regular_count += 1
+            if regular_count >= 45 and (not pinned_set or len(found_pinned) >= len(pinned_set)):
                 break
 
     except Exception as e:
@@ -803,28 +1074,74 @@ def get_chats_from_disk():
 
 
 def get_antigravity_chats():
-    """Obtiene todos los chats abiertos en Antigravity (multiples ventanas/pestañas via CDP) y los combina con los chats recientes del usuario."""
+    """Obtiene todos los chats abiertos y pineados en Antigravity via CDP y los combina con los chats recientes del usuario ordenados por pineados y ultimo uso."""
     page_targets = get_all_devtools_page_targets()
     dom_chats = []
+    dom_pinned_ids = set()
     active_ids = set()
     current_id = ""
+    cdp_scanned_sidebar = False
 
     js_scan = """
     (() => {
         const rawPath = window.location.pathname.replace('/c/', '').split('?')[0];
         const curIds = decodeURIComponent(rawPath).split('+').map(s => s.trim()).filter(Boolean);
         const curId = curIds[0] || '';
-        const seen = new Set();
-        const found = [];
+        const foundMap = new Map();
 
-        const add = (id, rawTitle, isAct) => {
-            if (!id || seen.has(id)) return;
+        const isPinnedElement = (el) => {
+            if (!el) return false;
+            const row = el.closest('[data-testid^="convo-pill-"], [data-testid*="conversation-item"], [data-testid*="convo-item"], li, [role="listitem"]') || el;
+            const checkAttrs = (node) => {
+                if (!node || !node.getAttribute) return false;
+                const dp = (node.getAttribute('data-pinned') || node.getAttribute('data-is-pinned') || '').toLowerCase();
+                if (dp === 'true' || dp === '1') return true;
+                const tid = (node.getAttribute('data-testid') || '').toLowerCase();
+                if (tid.includes('pinned') || tid.includes('unpin')) return true;
+                const aria = (node.getAttribute('aria-label') || '').toLowerCase();
+                if (aria.includes('pinned') || aria.includes('fijado') || aria.includes('pineado') || aria.includes('unpin') || aria.includes('desfijar')) return true;
+                const cls = typeof node.className === 'string' ? node.className.toLowerCase() : '';
+                if (/(^|\s|[-_])pinned(\s|[-_]|$)/.test(cls)) return true;
+                return false;
+            };
+            if (checkAttrs(el) || checkAttrs(row)) return true;
+            if (row.querySelector('[data-pinned="true"], [data-is-pinned="true"], [data-testid*="pinned" i], [data-testid*="unpin" i], button[aria-label*="unpin" i], button[aria-label*="desfijar" i], [aria-pressed="true"][aria-label*="pin" i], [aria-pressed="true"][data-testid*="pin" i]')) {
+                return true;
+            }
+            let cur = row.parentElement;
+            let depth = 0;
+            while (cur && depth < 6) {
+                if (checkAttrs(cur)) return true;
+                const prev = cur.previousElementSibling;
+                if (prev) {
+                    const pt = (prev.innerText || prev.textContent || '').trim().toLowerCase();
+                    if (/^(pinned|fijados|pineados)(\s|\(|$)/.test(pt)) return true;
+                }
+                const hdr = cur.querySelector(':scope > h1, :scope > h2, :scope > h3, :scope > h4, :scope > header, :scope > [role="heading"], :scope > [data-testid*="header"]');
+                if (hdr && !hdr.contains(row)) {
+                    const ht = (hdr.innerText || hdr.textContent || '').trim().toLowerCase();
+                    if (/^(pinned|fijados|pineados)(\s|\(|$)/.test(ht)) return true;
+                }
+                cur = cur.parentElement;
+                depth += 1;
+            }
+            return false;
+        };
+
+        const add = (id, rawTitle, isAct, isPinned) => {
+            if (!id) return;
             if (id.length < 20 || !/^[a-f0-9\\-]+$/i.test(id)) return;
-            seen.add(id);
             let t = (rawTitle || '').replace(/\\s+/g, ' ').trim();
-            t = t.replace(/\\b(Delete|Archive|Rename|Pin|Active|Cerrar|Eliminar)\\b/gi, '').trim();
+            t = t.replace(/\\b(Delete|Archive|Rename|Pin|Unpin|Active|Cerrar|Eliminar|Fijar|Desfijar)\\b/gi, '').trim();
             const activeMatch = Boolean(isAct || curIds.includes(id));
-            found.push({ id: id, title: t, active: activeMatch });
+            const prev = foundMap.get(id);
+            if (prev) {
+                if (!prev.title && t) prev.title = t;
+                prev.active = prev.active || activeMatch;
+                prev.pinned = prev.pinned || Boolean(isPinned);
+                return;
+            }
+            foundMap.set(id, { id: id, title: t, active: activeMatch, pinned: Boolean(isPinned) });
         };
 
         const pills = Array.from(document.querySelectorAll('[data-testid^="convo-pill-"], [data-testid*="conversation-item"], [data-testid*="convo-item"]'));
@@ -832,7 +1149,7 @@ def get_antigravity_chats():
             const testId = p.getAttribute('data-testid') || '';
             let id = testId.replace('convo-pill-', '').replace('conversation-item-', '').replace('convo-item-', '').trim();
             if (!id) id = p.getAttribute('data-conversation-id') || p.getAttribute('data-convo-id') || '';
-            if (id) add(id, p.innerText || p.getAttribute('aria-label') || '', curIds.includes(id));
+            if (id) add(id, p.innerText || p.getAttribute('aria-label') || '', curIds.includes(id), isPinnedElement(p));
         });
 
         const links = Array.from(document.querySelectorAll('a[href*="/c/"]'));
@@ -844,16 +1161,16 @@ def get_antigravity_chats():
                     const l = a.innerText.split('\\n').map(s => s.trim()).filter(Boolean);
                     t = l[0] || '';
                 }
-                add(m[1], t, curIds.includes(m[1]));
+                add(m[1], t, curIds.includes(m[1]), isPinnedElement(a));
             }
         });
 
-        if (curId && curId.length >= 20 && !seen.has(curId)) {
+        if (curId && curId.length >= 20 && !foundMap.has(curId)) {
             let docT = (document.title || '').replace(/\\s*-\\s*Antigravity.*$/i, '').trim();
-            add(curId, docT, true);
+            add(curId, docT, true, false);
         }
 
-        return { current_ids: curIds, current_id: curId, found: found };
+        return { current_ids: curIds, current_id: curId, found: Array.from(foundMap.values()) };
     })()
     """
 
@@ -874,16 +1191,29 @@ def get_antigravity_chats():
                     clean_cid = clean_convo_id(raw_cid)
                     if clean_cid:
                         active_ids.add(clean_cid)
-                for ch in res.get("found", []):
+                found_list = res.get("found", [])
+                if len(found_list) > 1:
+                    cdp_scanned_sidebar = True
+                for ch in found_list:
                     ch_id = clean_convo_id(ch.get("id"))
                     if ch_id:
                         ch["id"] = ch_id
+                        if ch.get("pinned"):
+                            dom_pinned_ids.add(ch_id)
                         dom_chats.append(ch)
         except Exception:
             pass
 
-    # Recuperar lista curada de chats de usuario en disco
-    disk_chats = get_chats_from_disk()
+    disk_pinned_ids = _get_antigravity_pinned_ids_from_disk()
+    if cdp_scanned_sidebar:
+        known_pinned_ids = dom_pinned_ids | disk_pinned_ids
+        _write_pinned_chats_cache(known_pinned_ids)
+    else:
+        known_pinned_ids = dom_pinned_ids | disk_pinned_ids | _read_pinned_chats_cache()
+
+    # Recuperar lista curada de chats de usuario en disco garantizando todos los pineados
+    disk_chats = get_chats_from_disk(pinned_ids=known_pinned_ids)
+    last_used_map = _read_chat_last_used()
 
     # Mapear titulos de DOM si son limpios
     dom_title_map = {}
@@ -906,6 +1236,11 @@ def get_antigravity_chats():
         if cid in dom_title_map:
             c["title"] = dom_title_map[cid]
         c["active"] = (cid in active_ids) or (cid == current_id)
+        c["pinned"] = (cid in known_pinned_ids) or bool(c.get("pinned"))
+        disk_mtime = float(c.get("mtime") or 0.0)
+        used_ts = max(disk_mtime, float(last_used_map.get(cid) or 0.0))
+        c["mtime"] = used_ts
+        c["last_used"] = used_ts
         merged.append(c)
 
     # 2. Incluir cualquier chat detectado en DOM que no estuviera en disco
@@ -915,15 +1250,25 @@ def get_antigravity_chats():
             continue
         seen_ids.add(cid)
         c_title = clean_chat_title(c.get("title") or f"Conversacion {cid[:8]}")
+        is_act = (cid in active_ids) or (cid == current_id)
+        disk_mtime = _get_convo_disk_mtime(cid)
+        used_ts = max(disk_mtime, float(last_used_map.get(cid) or 0.0))
+        if used_ts <= 0.0 and is_act:
+            used_ts = time.time()
         merged.append({
             "id": cid,
             "title": c_title,
-            "mtime": time.time(),
-            "active": (cid in active_ids) or (cid == current_id)
+            "mtime": used_ts,
+            "last_used": used_ts,
+            "pinned": (cid in known_pinned_ids) or bool(c.get("pinned")),
+            "active": is_act
         })
 
-    # Ordenar: chats activos en ventana primero, luego por mtime descendente
-    merged.sort(key=lambda x: (1 if x.get("active") else 0, x.get("mtime", 0)), reverse=True)
+    # Ordenar por prioridad: primero los chats pineados, luego por ultima modificacion / ultimo uso
+    merged.sort(
+        key=lambda x: (1 if x.get("pinned") else 0, float(x.get("last_used") or x.get("mtime") or 0.0)),
+        reverse=True,
+    )
 
     local_name = format_friendly_pc_name(socket.gethostname())
     for c in merged:
@@ -937,7 +1282,13 @@ def get_antigravity_chats():
         current_id = merged[0]["id"]
         merged[0]["active"] = True
 
-    return {"current_id": current_id, "chats": merged[:35]}
+    # Garantizar que los chats pineados siempre se incluyan sin ser recortados por el limite
+    pinned_list = [c for c in merged if c.get("pinned")]
+    unpinned_list = [c for c in merged if not c.get("pinned")]
+    limit_unpinned = max(0, 35 - len(pinned_list))
+    final_chats = pinned_list + unpinned_list[:limit_unpinned]
+
+    return {"current_id": current_id, "chats": final_chats}
 
 
 def switch_antigravity_chat(target):
@@ -2085,10 +2436,9 @@ def collect_turn_media_and_files(latest_msg, proc_info):
         for m in re.findall(r'file://(/[^\)\s#"<>`]+)', latest_msg):
             candidates.append(urllib.parse.unquote(m))
         # 3. Rutas absolutas directas mencionadas en el mensaje
-        for m in re.findall(r'((?:/home|/tmp|/var|/opt)/[\w\-./]+\.[a-zA-Z0-9]{1,8})', latest_msg):
+        for m in re.findall(r'((?:/home|/tmp|/var|/opt|/mnt|/media)/[\w\-./]+\.[a-zA-Z0-9]{1,8})', latest_msg):
             candidates.append(m)
 
-    img_exts = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
     for raw_p in candidates:
         clean_p = raw_p.split("#")[0].strip()
         if not clean_p or clean_p in seen_paths:
@@ -2098,14 +2448,41 @@ def collect_turn_media_and_files(latest_msg, proc_info):
         seen_paths.add(clean_p)
         fname = os.path.basename(clean_p)
         ext = os.path.splitext(fname)[1].lower()
-        if ext in img_exts:
+        if ext in _ALLOWED_CONVO_MEDIA_EXTS:
+            _register_referenced_media_path(clean_p)
+
+        if ext in _CONVO_IMAGE_EXTS:
             dest = os.path.join(MEDIA_DIR, fname)
-            if not os.path.exists(dest):
+            copied = os.path.exists(dest)
+            if not copied:
                 try:
-                    subprocess.run(["cp", clean_p, dest], timeout=3)
+                    res_cp = subprocess.run(["cp", clean_p, dest], timeout=3)
+                    copied = (res_cp.returncode == 0 and os.path.exists(dest))
                 except Exception:
-                    pass
-            media.append({"type": "image", "url": f"/media/{fname}", "name": fname})
+                    copied = False
+            if copied:
+                media.append({"type": "image", "url": f"/media/{urllib.parse.quote(fname)}", "name": fname})
+            else:
+                media.append({
+                    "type": "image",
+                    "url": f"/api/download?path={urllib.parse.quote(clean_p)}&inline=1",
+                    "download_url": f"/api/download?path={urllib.parse.quote(clean_p)}",
+                    "name": fname
+                })
+        elif ext in _CONVO_VIDEO_EXTS:
+            media.append({
+                "type": "video",
+                "url": f"/api/download?path={urllib.parse.quote(clean_p)}&inline=1",
+                "download_url": f"/api/download?path={urllib.parse.quote(clean_p)}",
+                "name": fname
+            })
+        elif ext in _CONVO_AUDIO_EXTS:
+            media.append({
+                "type": "audio",
+                "url": f"/api/download?path={urllib.parse.quote(clean_p)}&inline=1",
+                "download_url": f"/api/download?path={urllib.parse.quote(clean_p)}",
+                "name": fname
+            })
         else:
             dl_url = f"/api/download?path={urllib.parse.quote(clean_p)}"
             media.append({"type": "file", "url": dl_url, "name": fname})
@@ -2124,27 +2501,54 @@ async def handle_download(request):
         clean_path = clean_path.replace("file://", "", 1)
     clean_path = clean_path.split("#")[0].strip()
 
-    # 0. Validar estrictamente que la ruta resuelta este dentro de directorios permitidos (sin path traversal ni ZIP DoS)
+    if not clean_path or "\x00" in clean_path:
+        return web.json_response({"error": "Ruta invalida"}, status=400)
+    if not os.path.isabs(clean_path) or ".." in Path(clean_path).parts:
+        return web.json_response({"error": "Acceso denegado: ruta invalida"}, status=403)
+
+    inline_req = request.query.get("inline", "").strip().lower() in ("1", "true", "yes")
+
+    # 0. Validar estrictamente que la ruta resuelta este dentro de directorios permitidos
+    # o sea un archivo multimedia referenciado en conversaciones activas de Antigravity
     if os.path.exists(clean_path):
         try:
             resolved = Path(clean_path).resolve(strict=True)
         except OSError:
             return web.json_response({"error": "Ruta invalida"}, status=400)
 
-        allowed_roots = _get_allowed_download_roots()
-        if not any(resolved == root or root in resolved.parents for root in allowed_roots):
-            return web.json_response({"error": "Acceso denegado: ruta fuera de directorios permitidos"}, status=403)
-
         if resolved.is_dir():
             return web.json_response({"error": "Descarga de directorios deshabilitada por seguridad"}, status=403)
 
+        if _is_sensitive_download_path(resolved):
+            return web.json_response({"error": "Acceso denegado: ruta protegida"}, status=403)
+
+        allowed_roots = _get_allowed_download_roots()
+        in_allowed_root = any(resolved == root or root in resolved.parents for root in allowed_roots)
+        is_convo_media = False if in_allowed_root else await asyncio.to_thread(_is_allowed_antigravity_media, resolved)
+        if not in_allowed_root and not is_convo_media:
+            return web.json_response({"error": "Acceso denegado: ruta fuera de directorios permitidos"}, status=403)
+
         safe_fname = _sanitize_download_filename(resolved.name)
         encoded_fname = _url_quote(safe_fname)
+        ext = resolved.suffix.lower()
+        if inline_req and ext in _ALLOWED_CONVO_MEDIA_EXTS:
+            guessed_mime = mimetypes.guess_type(str(resolved))[0] or "application/octet-stream"
+            return web.FileResponse(
+                str(resolved),
+                headers={
+                    "Content-Disposition": f"inline; filename=\"{safe_fname}\"; filename*=UTF-8''{encoded_fname}",
+                    "Content-Type": guessed_mime,
+                    "X-Content-Type-Options": "nosniff",
+                    "Cache-Control": "private, max-age=300"
+                }
+            )
+
         return web.FileResponse(
             str(resolved),
             headers={
                 "Content-Disposition": f"attachment; filename=\"{safe_fname}\"; filename*=UTF-8''{encoded_fname}",
                 "Content-Type": "application/octet-stream",
+                "X-Content-Type-Options": "nosniff",
                 "Cache-Control": "no-cache, no-store, must-revalidate",
                 "Pragma": "no-cache",
                 "Expires": "0"
@@ -3734,17 +4138,18 @@ async def handle_get_chats(request):
         cerebro_local = get_cerebro()
         sids_mapeados = {str(e.get("session_id") or "") for e in mapa_open.values()}
         for cid, entrada in mapa_open.items():
+            act_ts = float(entrada.get("actualizado") or 0)
             combined.append({
                 "id": cid,
                 "title": entrada.get("titulo") or "Chat OpenCode",
                 "is_local": True,
                 "active": (cerebro_local == "opencode" and cid == ultimo_chat_open),
+                "pinned": False,
+                "mtime": act_ts,
+                "last_used": act_ts,
                 "cerebro": "opencode",
                 "pc_id": ""
             })
-        # Sesiones de OpenCode vivas sin chat de TARS: aparecen por su
-        # sessionID con su titulo real y no necesitan haber tenido un turno
-        # desde la app. Al elegirlas, switch_chat escribe el vinculo.
         # Sesiones de OpenCode vivas sin chat de TARS: aparecen por su
         # sessionID con su titulo real y no necesitan haber tenido un turno
         # desde la app. Al elegirlas, switch_chat escribe el vinculo.
@@ -3754,11 +4159,15 @@ async def handle_get_chats(request):
             sid = sesion["session_id"]
             if sid in sids_mapeados:
                 continue
+            ses_ts = float(sesion.get("actualizado") or 0)
             combined.append({
                 "id": sid,
                 "title": sesion["titulo"] or "Chat OpenCode",
                 "is_local": True,
                 "active": False,
+                "pinned": False,
+                "mtime": ses_ts,
+                "last_used": ses_ts,
                 "cerebro": "opencode",
                 "pc_id": ""
             })
@@ -3777,6 +4186,12 @@ async def handle_get_chats(request):
                 for c in combined:
                     c["active"] = (c.get("id") == ultimo_chat_open)
 
+    # Ordenar resultado final: pineados primero y luego por ultima modificacion / ultimo uso
+    combined.sort(
+        key=lambda c: (1 if c.get("pinned") else 0, float(c.get("last_used") or c.get("mtime") or 0.0)),
+        reverse=True,
+    )
+
     return web.json_response({
         "current_id": current_id,
         "active_pc": get_active_pc_info(),
@@ -3791,6 +4206,8 @@ async def handle_switch_chat(request):
         target_pc_id = str(data.get("pc_id") or "").strip()
         if not target:
             return web.json_response({"success": False, "error": "Debe indicar objetivo o direccion"}, status=400)
+        if target not in ("siguiente", "anterior"):
+            _touch_chat_last_used(target)
 
         # Si no se pasó pc_id explícito, buscar a qué PC pertenece en el cache o chats locales
         cache = _read_remote_chats_cache()
@@ -4556,7 +4973,9 @@ async def handle_ws_voice_call(request):
         speaker_task = None
         mic_task = None
         reroute_task = None
+        monitor_task = None
         voice_started = False
+        ended_by_antigravity = False
 
         async def _forward_speaker_to_ws():
             stream = bridge.iter_speaker_stream()
@@ -4616,11 +5035,46 @@ async def handle_ws_voice_call(request):
             if not route_res.get("moved_sink_inputs") or not route_res.get("moved_source_outputs"):
                 reroute_task = asyncio.create_task(_delayed_reroute())
 
+            async def _monitor_voice_mode_status():
+                nonlocal ended_by_antigravity
+                await asyncio.sleep(2.0)
+                while bridge.is_active and not ws.closed:
+                    try:
+                        st = await asyncio.to_thread(antigravity_voice_call_status, target_chat_id)
+                        if isinstance(st, dict) and st.get("ok") and not st.get("active"):
+                            await asyncio.sleep(0.8)
+                            if not bridge.is_active or ws.closed:
+                                break
+                            confirm = await asyncio.to_thread(antigravity_voice_call_status, target_chat_id)
+                            if isinstance(confirm, dict) and confirm.get("ok") and not confirm.get("active"):
+                                ended_by_antigravity = True
+                                print("[TARS VoiceCall] Voice Mode finalizo en Antigravity; cerrando WebSocket de llamada")
+                                if not ws.closed:
+                                    try:
+                                        await ws.send_json({
+                                            "type": "ended",
+                                            "reason": "antigravity_ended",
+                                            "message": "Llamada finalizada desde Antigravity",
+                                        })
+                                    except Exception:
+                                        pass
+                                    try:
+                                        await ws.close(code=1000, message=b"Voice Mode ended in Antigravity")
+                                    except Exception:
+                                        pass
+                                break
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception as mon_exc:
+                        print(f"[TARS VoiceCall] Error monitoreando estado de Voice Mode: {mon_exc}")
+                    await asyncio.sleep(1.25)
+
             speaker_task = asyncio.create_task(_forward_speaker_to_ws())
             mic_task = asyncio.create_task(_forward_ws_to_mic())
+            monitor_task = asyncio.create_task(_monitor_voice_mode_status())
 
             done, _ = await asyncio.wait(
-                [mic_task, speaker_task],
+                [mic_task, speaker_task, monitor_task],
                 return_when=asyncio.FIRST_COMPLETED,
             )
             for task in done:
@@ -4633,10 +5087,10 @@ async def handle_ws_voice_call(request):
         except Exception as exc:
             print(f"[TARS VoiceCall] Error en sesion de llamada: {exc}")
         finally:
-            for task in (reroute_task, speaker_task, mic_task):
+            for task in (reroute_task, speaker_task, mic_task, monitor_task):
                 if task is not None and not task.done():
                     task.cancel()
-            pending_tasks = [t for t in (reroute_task, speaker_task, mic_task) if t is not None]
+            pending_tasks = [t for t in (reroute_task, speaker_task, mic_task, monitor_task) if t is not None]
             if pending_tasks:
                 await asyncio.gather(*pending_tasks, return_exceptions=True)
 
@@ -4646,7 +5100,7 @@ async def handle_ws_voice_call(request):
                 except Exception:
                     pass
 
-            if voice_started:
+            if voice_started and not ended_by_antigravity:
                 try:
                     stop_res = await asyncio.to_thread(antigravity_voice_call_stop, target_chat_id)
                     print(f"[TARS VoiceCall] Voice Mode stop: {stop_res}")

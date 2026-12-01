@@ -603,33 +603,60 @@ function appendMessage(sender, text, media = null, audioUrl = null, autoPlay = t
         const mediaContainer = document.createElement('div');
         mediaContainer.className = 'media-container';
 
+        const toInlineMediaUrl = (rawUrl) => {
+            if (!rawUrl) return '';
+            if (rawUrl.startsWith('/api/download?') && !/[?&]inline=1(&|$)/.test(rawUrl)) {
+                return `${rawUrl}&inline=1`;
+            }
+            return rawUrl;
+        };
+        const toDownloadUrl = (item) => {
+            if (item && item.download_url) return item.download_url;
+            const rawUrl = (item && item.url) || '';
+            return rawUrl.replace(/([?&])inline=1(&?)/, (m, p1, p2) => (p2 ? p1 : ''));
+        };
+
         mediaList.forEach(item => {
-            if (item.type === 'image') {
+            const fname = item.name || 'archivo';
+            const isImageFile = item.type === 'image' || /\.(png|jpe?g|gif|webp|bmp|avif)$/i.test(fname);
+            const isVideoFile = item.type === 'video' || /\.(mp4|webm|mov|mkv|m4v|ogv)$/i.test(fname);
+            const isAudioFile = item.type === 'audio' || /\.(wav|mp3|ogg|m4a|flac|aac|opus)$/i.test(fname);
+
+            if (isImageFile) {
+                const imgUrl = toInlineMediaUrl(item.url);
                 const img = document.createElement('img');
-                img.src = item.url;
+                img.src = imgUrl;
                 img.className = 'media-image';
-                img.onclick = () => window.open(item.url, '_blank');
+                img.loading = 'lazy';
+                img.addEventListener('click', () => window.open(imgUrl, '_blank'));
                 mediaContainer.appendChild(img);
-            } else if (item.type === 'file') {
-                const fname = item.name || 'archivo';
-                const isAudioFile = /\.(wav|mp3|ogg|m4a|flac)$/i.test(fname);
+            } else if (isVideoFile || isAudioFile || item.type === 'file') {
                 const wrapper = document.createElement('div');
                 wrapper.style.display = 'flex';
                 wrapper.style.flexDirection = 'column';
                 wrapper.style.gap = '6px';
 
-                if (isAudioFile) {
+                if (isVideoFile) {
+                    const videoEl = document.createElement('video');
+                    videoEl.controls = true;
+                    videoEl.playsInline = true;
+                    videoEl.preload = 'metadata';
+                    videoEl.className = 'media-video';
+                    videoEl.src = toInlineMediaUrl(item.url);
+                    wrapper.appendChild(videoEl);
+                } else if (isAudioFile) {
                     const audioEl = document.createElement('audio');
                     audioEl.controls = true;
-                    audioEl.preload = 'none';
-                    audioEl.src = item.url;
+                    audioEl.preload = 'metadata';
+                    audioEl.src = toInlineMediaUrl(item.url);
                     audioEl.style.width = '100%';
                     audioEl.style.height = '36px';
                     wrapper.appendChild(audioEl);
                 }
 
+                const dlUrl = toDownloadUrl(item);
                 const a = document.createElement('a');
-                a.href = item.url;
+                a.href = dlUrl;
                 a.className = 'file-card';
                 a.download = fname;
                 a.innerHTML = `
@@ -646,7 +673,7 @@ function appendMessage(sender, text, media = null, audioUrl = null, autoPlay = t
                 a.addEventListener('click', (e) => {
                     e.preventDefault();
                     e.stopPropagation();
-                    triggerFileDownload(item.url, fname);
+                    triggerFileDownload(dlUrl, fname);
                 });
                 wrapper.appendChild(a);
                 mediaContainer.appendChild(wrapper);
@@ -1784,6 +1811,7 @@ async function loadChatsList() {
             
             const pcBadgeClass = chat.is_local ? 'local' : (isOffline ? 'offline' : 'remote');
             const pcName = chat.cerebro === 'opencode' ? 'OpenCode' : (chat.pc_name || (chat.is_local ? 'Local' : 'Remoto'));
+            const pinBadge = chat.pinned ? '<span class="chat-pin-badge">Fijado</span>' : '';
             const statusTag = isOffline ? '<span class="chat-offline-tag">Offline</span>' : '';
             const activeBadge = chat.active ? '<span class="chat-item-badge">Activo</span>' : '';
 
@@ -1791,6 +1819,7 @@ async function loadChatsList() {
                 <div class="chat-item-header">
                     <span class="chat-item-title">${escapeHtml(String(chat.title || ""))}</span>
                     <div class="chat-item-meta">
+                        ${pinBadge}
                         <span class="chat-pc-badge ${pcBadgeClass}">${escapeHtml(String(pcName || ""))}</span>
                         ${statusTag}
                         ${activeBadge}
@@ -3353,7 +3382,9 @@ class VoiceCallClient {
                 } else if (typeof event.data === 'string') {
                     try {
                         const msg = JSON.parse(event.data);
-                        if (msg && msg.error) {
+                        if (msg && msg.type === 'ended') {
+                            this.hangup();
+                        } else if (msg && msg.error) {
                             this.hadServerError = true;
                             this.setState('error', msg.error);
                         } else if (msg && msg.message && this.els.subtitle) {
