@@ -680,7 +680,6 @@ def query_antigravity(prompt_text):
         cmd = [
             agy_bin,
             "--model", "gemini-3.8-flash-low",
-            "--effort", "low",
             "--mode", "accept-edits",
             "--dangerously-skip-permissions",
             "-p",
