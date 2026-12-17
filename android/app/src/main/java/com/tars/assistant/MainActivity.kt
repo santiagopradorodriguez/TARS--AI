@@ -698,6 +698,7 @@ class MainActivity : AppCompatActivity() {
             if (callWakeLock?.isHeld == false) {
                 callWakeLock?.acquire(10 * 60 * 1000L)
             }
+            configureCallAudioRouting(active = true)
             TarsSyncService.setCallActive(this, true)
         } catch (e: Exception) {}
     }
@@ -707,7 +708,50 @@ class MainActivity : AppCompatActivity() {
             if (callWakeLock?.isHeld == true) {
                 callWakeLock?.release()
             }
+            configureCallAudioRouting(active = false)
             TarsSyncService.setCallActive(this, false)
+        } catch (e: Exception) {}
+    }
+
+    private fun configureCallAudioRouting(active: Boolean) {
+        try {
+            val audioManager = getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+            if (!active) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    audioManager.clearCommunicationDevice()
+                } else {
+                    @Suppress("DEPRECATION")
+                    audioManager.isSpeakerphoneOn = false
+                }
+                audioManager.mode = android.media.AudioManager.MODE_NORMAL
+                return
+            }
+
+            audioManager.mode = android.media.AudioManager.MODE_IN_COMMUNICATION
+            val outputs = audioManager.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS)
+            val hasExternalHeadset = outputs.any { dev ->
+                dev.type == android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+                    dev.type == android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
+                    dev.type == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+                    dev.type == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                    dev.type == android.media.AudioDeviceInfo.TYPE_USB_HEADSET ||
+                    (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                        dev.type == android.media.AudioDeviceInfo.TYPE_BLE_HEADSET)
+            }
+
+            if (!hasExternalHeadset) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    val speaker = audioManager.availableCommunicationDevices.firstOrNull {
+                        it.type == android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+                    }
+                    if (speaker != null) {
+                        audioManager.setCommunicationDevice(speaker)
+                    }
+                } else {
+                    @Suppress("DEPRECATION")
+                    audioManager.isSpeakerphoneOn = true
+                }
+            }
         } catch (e: Exception) {}
     }
 

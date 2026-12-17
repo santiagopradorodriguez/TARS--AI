@@ -1903,7 +1903,11 @@ function renderChatsFromData(data) {
 
 async function loadChatsList() {
     if (!chatsList) return;
-    chatsList.innerHTML = '<div class="loading-chats">Buscando chats abiertos...</div>';
+    if (cachedChatsData) {
+        renderChatsFromData(cachedChatsData);
+    } else {
+        chatsList.innerHTML = '<div class="loading-chats">Buscando chats abiertos...</div>';
+    }
     try {
         const url = isExtraOpenCodeEnabled() ? '/api/chats?include_opencode=1' : '/api/chats';
         const resp = await fetch(url);
@@ -1911,7 +1915,9 @@ async function loadChatsList() {
         cachedChatsData = data;
         renderChatsFromData(data);
     } catch (err) {
-        chatsList.innerHTML = '<div class="empty-chats">Error conectando con el servidor</div>';
+        if (!cachedChatsData) {
+            chatsList.innerHTML = '<div class="empty-chats">Error conectando con el servidor</div>';
+        }
     }
 }
 
@@ -3557,6 +3563,8 @@ class VoiceCallClient {
         this.mediaSource = null;
         this.captureNode = null;
         this.captureGain = null;
+        this.playbackGain = null;
+        this.playbackCompressor = null;
         this.workletUrl = null;
         this.activePlaybackSources = new Set();
         this.nextPlayTime = 0;
@@ -3709,7 +3717,8 @@ class VoiceCallClient {
         const pcmBuffer = new ArrayBuffer(samples.length * 2);
         const view = new DataView(pcmBuffer);
         for (let i = 0; i < samples.length; i++) {
-            const clamped = Math.max(-1, Math.min(1, samples[i]));
+            const boosted = Math.tanh(samples[i] * 1.8);
+            const clamped = Math.max(-1, Math.min(1, boosted));
             const intVal = clamped < 0 ? clamped * 0x8000 : clamped * 0x7FFF;
             view.setInt16(i * 2, intVal, true);
         }
@@ -3754,7 +3763,7 @@ class VoiceCallClient {
 
         if (this.audioCtx.audioWorklet && typeof AudioWorkletNode !== 'undefined') {
             try {
-                await this.audioCtx.audioWorklet.addModule('/static/voice_call_worklet.js?v=9.0');
+                await this.audioCtx.audioWorklet.addModule('/static/voice_call_worklet.js?v=9.1');
 
                 const workletNode = new AudioWorkletNode(this.audioCtx, 'voice-call-pcm-processor');
                 workletNode.port.onmessage = (event) => {
@@ -3806,9 +3815,22 @@ class VoiceCallClient {
         const audioBuffer = this.audioCtx.createBuffer(1, sampleCount, this.targetSampleRate);
         audioBuffer.getChannelData(0).set(float32);
 
+        if (!this.playbackGain || !this.playbackCompressor) {
+            this.playbackGain = this.audioCtx.createGain();
+            this.playbackGain.gain.value = 2.4;
+            this.playbackCompressor = this.audioCtx.createDynamicsCompressor();
+            this.playbackCompressor.threshold.value = -14;
+            this.playbackCompressor.knee.value = 12;
+            this.playbackCompressor.ratio.value = 4;
+            this.playbackCompressor.attack.value = 0.005;
+            this.playbackCompressor.release.value = 0.12;
+            this.playbackGain.connect(this.playbackCompressor);
+            this.playbackCompressor.connect(this.audioCtx.destination);
+        }
+
         const source = this.audioCtx.createBufferSource();
         source.buffer = audioBuffer;
-        source.connect(this.audioCtx.destination);
+        source.connect(this.playbackGain);
 
         const now = this.audioCtx.currentTime;
         if (this.nextPlayTime < now + 0.015) {
@@ -4002,6 +4024,14 @@ class VoiceCallClient {
         if (this.captureGain) {
             try { this.captureGain.disconnect(); } catch (e) {}
             this.captureGain = null;
+        }
+        if (this.playbackGain) {
+            try { this.playbackGain.disconnect(); } catch (e) {}
+            this.playbackGain = null;
+        }
+        if (this.playbackCompressor) {
+            try { this.playbackCompressor.disconnect(); } catch (e) {}
+            this.playbackCompressor = null;
         }
         if (this.workletUrl) {
             try { URL.revokeObjectURL(this.workletUrl); } catch (e) {}

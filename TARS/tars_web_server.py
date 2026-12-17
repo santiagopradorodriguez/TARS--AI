@@ -2767,10 +2767,9 @@ async def handle_sync(request):
     if cerebro_sync == "opencode":
         return await sincronizar_desde_puente(last_idx, raw_client_chat.split("?")[0].strip())
 
-    active_id = await asyncio.to_thread(get_current_antigravity_convo_id, client_chat_id) or ""
-    current_model = await asyncio.to_thread(get_current_antigravity_model) or ""
-    permissions_preset = await asyncio.to_thread(get_antigravity_permissions, False, client_chat_id or active_id)
-    antigravity_interactive = await asyncio.to_thread(get_antigravity_interactive_state, client_chat_id or active_id)
+    active_id, current_model, permissions_preset, antigravity_interactive = await asyncio.to_thread(
+        get_antigravity_sync_snapshot, client_chat_id
+    )
 
     # Detectar si el usuario en la PC cambio deliberadamente de chat en la ventana de Antigravity
     chat_changed = False
@@ -4685,6 +4684,163 @@ async def handle_switch_model(request):
 
 
 # --- Antigravity 2.0: Permisos (Turbo), Tarjetas Interactivas (ask_question/aprobaciones) y Slash ---
+
+_SYNC_SNAPSHOT_CACHE = {"ts": 0.0, "chat_id": None, "data": None}
+_SYNC_SNAPSHOT_LOCK = threading.Lock()
+
+
+def get_antigravity_sync_snapshot(target_chat_id=None, ttl_sec=1.5):
+    """Obtiene active_id, current_model, permissions_preset e interactive en 1 sola llamada CDP con cache breve."""
+    now = time.time()
+    with _SYNC_SNAPSHOT_LOCK:
+        if (
+            _SYNC_SNAPSHOT_CACHE["data"] is not None
+            and _SYNC_SNAPSHOT_CACHE["chat_id"] == target_chat_id
+            and (now - _SYNC_SNAPSHOT_CACHE["ts"]) < ttl_sec
+        ):
+            return _SYNC_SNAPSHOT_CACHE["data"]
+
+    ws_url = _find_antigravity_voice_ws_url(target_chat_id=target_chat_id)
+    js_snap = r"""(() => {
+        const isVisible = (el) => {
+            if (!el) return false;
+            const r = el.getBoundingClientRect();
+            return r.width > 0 && r.height > 0;
+        };
+
+        const pathMatch = (window.location.pathname || '').match(/\/c\/([a-f0-9-]{8,})/i);
+        const activeId = pathMatch ? pathMatch[1] : '';
+
+        const modelBtn = document.querySelector('[data-testid="model-selector-trigger"]');
+        const currentModel = modelBtn ? (modelBtn.innerText || '').replace(/\s+/g, ' ').trim() : '';
+
+        const permTrig = document.querySelector('[data-testid="permissions-selector-trigger"]');
+        const perms = permTrig ? {
+            ok: true,
+            current: (permTrig.innerText || '').replace(/\s+/g, ' ').trim(),
+            aria_label: permTrig.getAttribute('aria-label') || '',
+            locked: Boolean(permTrig.disabled || permTrig.getAttribute('aria-disabled') === 'true'),
+            options: []
+        } : { ok: false, current: '', locked: false, options: [] };
+
+        let interactive = null;
+        const qOpts = Array.from(document.querySelectorAll('[data-testid="ask-question-option"]')).filter(isVisible);
+        const qHdr = document.querySelector('[data-testid="ask-question-header-text"]');
+        if (qOpts.length > 0 || (qHdr && isVisible(qHdr))) {
+            const prog = document.querySelector('[data-testid="ask-question-progress"]');
+            const writein = document.querySelector('[data-testid="ask-question-writein"]');
+            const dismissBtn = document.querySelector('[data-testid="ask-question-dismiss-button"]');
+            const multiSelect = qOpts.some(o => Boolean(o.querySelector('input[type="checkbox"]')));
+            const cardRoot = (qHdr || qOpts[0]).closest('div[class*="rounded"], form, section') || document.body;
+            const submitBtn = Array.from(cardRoot.querySelectorAll('button')).find(b => {
+                if (!isVisible(b) || b.disabled) return false;
+                const tid = b.getAttribute('data-testid') || '';
+                if (tid.includes('dismiss') || tid.includes('collapse')) return false;
+                const txt = (b.innerText || '').trim().toLowerCase();
+                return ['submit', 'next', 'enviar', 'siguiente', 'confirm', 'continue'].some(k => txt.includes(k));
+            });
+            interactive = {
+                type: 'ask_question',
+                question: qHdr ? (qHdr.innerText || '').trim() : 'Pregunta de Antigravity',
+                progress: prog ? (prog.innerText || '').trim() : '',
+                multi_select: multiSelect,
+                has_writein: Boolean(writein && isVisible(writein)),
+                has_dismiss: Boolean(dismissBtn && isVisible(dismissBtn)),
+                submit_label: submitBtn ? (submitBtn.innerText || '').trim() : '',
+                options: qOpts.map((o, idx) => {
+                    const inp = o.querySelector('input');
+                    const txtEl = o.querySelector('[data-testid="ask-question-option-text"]');
+                    return {
+                        id: o.getAttribute('data-option-id') || (inp ? inp.value : String(idx)),
+                        text: ((txtEl ? txtEl.innerText : o.innerText) || '').replace(/\s+/g, ' ').trim(),
+                        checked: Boolean(inp && inp.checked)
+                    };
+                })
+            };
+        } else {
+            const permCard = document.querySelector('[data-testid="inline-permission-card"]');
+            if (permCard && isVisible(permCard)) {
+                const badge = permCard.querySelector('[data-testid="inline-permission-badge"]');
+                const titleEl = permCard.querySelector('[data-testid="permission-title"], h3, h4');
+                const cmdEl = permCard.querySelector('[data-testid="permission-trigger-command"], pre');
+                const btns = Array.from(permCard.querySelectorAll('button')).filter(b => isVisible(b) && !b.disabled);
+                interactive = {
+                    type: 'permission_card',
+                    badge: badge ? (badge.innerText || '').trim() : 'Permiso requerido',
+                    title: titleEl ? (titleEl.innerText || '').trim() : 'Autorizar accion en Antigravity',
+                    command: cmdEl ? (cmdEl.innerText || '').trim().slice(0, 600) : '',
+                    actions: btns.map((b, idx) => ({
+                        index: idx,
+                        label: (b.innerText || b.getAttribute('aria-label') || 'Accion').trim(),
+                        testid: b.getAttribute('data-testid') || ''
+                    }))
+                };
+            } else {
+                const subApprove = document.querySelector('[data-testid="subagent-approve"]');
+                const subDeny = document.querySelector('[data-testid="subagent-deny"]');
+                if ((subApprove && isVisible(subApprove)) || (subDeny && isVisible(subDeny))) {
+                    const actions = [];
+                    if (subApprove && isVisible(subApprove)) actions.push({ index: 0, label: (subApprove.innerText || 'Aprobar').trim(), testid: 'subagent-approve' });
+                    if (subDeny && isVisible(subDeny)) actions.push({ index: 1, label: (subDeny.innerText || 'Denegar').trim(), testid: 'subagent-deny' });
+                    interactive = {
+                        type: 'permission_card',
+                        badge: 'Subagente',
+                        title: 'Aprobacion de subagente pendiente',
+                        command: '',
+                        actions: actions
+                    };
+                } else {
+                    const proceedBtn = Array.from(document.querySelectorAll('button')).find(b => {
+                        if (!isVisible(b) || b.disabled) return false;
+                        const txt = (b.innerText || '').trim();
+                        return txt === 'Proceed' || txt === 'Approve Plan';
+                    });
+                    if (proceedBtn) {
+                        interactive = {
+                            type: 'plan_proceed',
+                            badge: 'Plan listo',
+                            title: 'Plan esperando aprobacion para ejecutar',
+                            command: '',
+                            actions: [{ index: 0, label: (proceedBtn.innerText || 'Proceed').trim(), testid: proceedBtn.getAttribute('data-testid') || '' }]
+                        };
+                    }
+                }
+            }
+        }
+
+        return {
+            active_id: activeId,
+            current_model: currentModel,
+            permissions_preset: perms,
+            antigravity_interactive: interactive
+        };
+    })()"""
+
+    res = eval_in_antigravity(js_snap, ws_url=ws_url)
+    if isinstance(res, dict):
+        active_id = clean_convo_id(res.get("active_id") or "")
+        if not active_id:
+            active_id = get_current_antigravity_convo_id(target_chat_id) or ""
+        current_model = res.get("current_model") or ""
+        perms = res.get("permissions_preset") or {"ok": False, "current": "", "locked": False, "options": []}
+        interactive = res.get("antigravity_interactive")
+        if not (isinstance(interactive, dict) and interactive.get("type")):
+            interactive = None
+        snapshot = (active_id, current_model, perms, interactive)
+    else:
+        snapshot = (
+            get_current_antigravity_convo_id(target_chat_id) or "",
+            "",
+            {"ok": False, "current": "", "locked": False, "options": []},
+            None,
+        )
+
+    with _SYNC_SNAPSHOT_LOCK:
+        _SYNC_SNAPSHOT_CACHE["ts"] = time.time()
+        _SYNC_SNAPSHOT_CACHE["chat_id"] = target_chat_id
+        _SYNC_SNAPSHOT_CACHE["data"] = snapshot
+    return snapshot
+
 
 def get_antigravity_permissions(open_menu=False, target_chat_id=None):
     """Lee el preset actual de permisos de Antigravity (ej. Turbo) y opcionalmente sus opciones."""

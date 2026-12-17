@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#0f1117">
     <title>TARS Movil</title>
     <link rel="manifest" href="/manifest.json">
-    <link rel="stylesheet" href="/static/style.css?v=9.0">
+    <link rel="stylesheet" href="/static/style.css?v=9.1">
 </head>
 <body>
     <div class="app-container">
@@ -28,43 +28,48 @@
                         <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor">
                             <path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.49.49 0 0 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/>
                         </svg>
+                        <span>Extras</span>
                     </button>
                 </div>
             </div>
-            <div class="connection-info agy-control-bar">
-                <button id="chat-selector-btn" class="chat-selector-btn" title="Chats de Antigravity">
-                    <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
-                        <path d="M20 2H4c-1.1 0-1.99.9-1.99 2L2 22l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-2 12H6v-2h12v2zm0-3H6V9h12v2zm0-3H6V6h12v2z"/>
-                    </svg>
-                    <span id="current-chat-title" class="current-chat-title">Chat</span>
-                    <svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor" class="chevron-icon">
-                        <path d="M7 10l5 5 5-5z"/>
-                    </svg>
-                </button>
-                <button id="model-selector-btn" class="chat-selector-btn model-selector-btn" title="Elegir Modelo de IA">
-                    <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
-                        <path d="M12 2a2 2 0 0 1 2 2c0 .74-.4 1.39-1 1.73V7h1a7 7 0 0 1 7 7h1a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-1v1a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-1H2a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1h1a7 7 0 0 1 7-7h1V5.73c-.6-.34-1-.99-1-1.73a2 2 0 0 1 2-2z"/>
-                    </svg>
-                    <span id="current-model-title" class="current-chat-title">Modelo IA</span>
-                    <svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor" class="chevron-icon">
-                        <path d="M7 10l5 5 5-5z"/>
-                    </svg>
-                </button>
-                <button id="permissions-mode-btn" class="chat-selector-btn permissions-mode-btn" title="Modo de permisos de Antigravity (Turbo / Review)" aria-label="Permisos de Antigravity">
-                    <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
-                        <path d="M7 2v11h3v9l7-12h-4l4-8z"/>
-                    </svg>
-                    <span id="current-permissions-title" class="current-chat-title">Turbo</span>
-                </button>
-                <button id="slash-cmd-btn" class="chat-selector-btn slash-cmd-btn" title="Comandos slash de Antigravity" aria-label="Comandos">
-                    <span>/</span>
-                </button>
-                <button id="pc-selector-btn" class="chat-selector-btn pc-selector-btn" title="Elegir que PC con Antigravity usar">
-                    <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
-                        <path d="M20 18c1.1 0 1.99-.9 1.99-2L22 6c0-1.1-.9-2-2-2H4c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2H0v2h24v-2h-4zM4 6h16v10H4V6z"/>
-                    </svg>
-                    <span id="current-pc-title" class="current-chat-title">PC</span>
-                </button>
+            <div class="agy-control-grid">
+                <div class="agy-control-row agy-control-row-primary">
+                    <button id="chat-selector-btn" class="chat-selector-btn" title="Chats de Antigravity">
+                        <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
+                            <path d="M20 2H4c-1.1 0-1.99.9-1.99 2L2 22l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-2 12H6v-2h12v2zm0-3H6V9h12v2zm0-3H6V6h12v2z"/>
+                        </svg>
+                        <span id="current-chat-title" class="current-chat-title">Chat</span>
+                        <svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor" class="chevron-icon">
+                            <path d="M7 10l5 5 5-5z"/>
+                        </svg>
+                    </button>
+                    <button id="model-selector-btn" class="chat-selector-btn model-selector-btn" title="Elegir Modelo de IA">
+                        <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
+                            <path d="M12 2a2 2 0 0 1 2 2c0 .74-.4 1.39-1 1.73V7h1a7 7 0 0 1 7 7h1a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-1v1a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-1H2a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1h1a7 7 0 0 1 7-7h1V5.73c-.6-.34-1-.99-1-1.73a2 2 0 0 1 2-2z"/>
+                        </svg>
+                        <span id="current-model-title" class="current-chat-title">Modelo IA</span>
+                        <svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor" class="chevron-icon">
+                            <path d="M7 10l5 5 5-5z"/>
+                        </svg>
+                    </button>
+                </div>
+                <div class="agy-control-row agy-control-row-secondary">
+                    <button id="permissions-mode-btn" class="chat-selector-btn permissions-mode-btn" title="Modo de permisos de Antigravity (Turbo / Review)" aria-label="Modo de permisos">
+                        <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
+                            <path d="M7 2v11h3v9l7-12h-4l4-8z"/>
+                        </svg>
+                        <span id="current-permissions-title" class="current-chat-title">Turbo</span>
+                    </button>
+                    <button id="slash-cmd-btn" class="chat-selector-btn slash-cmd-btn" title="Comandos slash de Antigravity" aria-label="Comandos">
+                        <span>/ Comandos</span>
+                    </button>
+                    <button id="pc-selector-btn" class="chat-selector-btn pc-selector-btn" title="Elegir que PC con Antigravity usar">
+                        <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
+                            <path d="M20 18c1.1 0 1.99-.9 1.99-2L22 6c0-1.1-.9-2-2-2H4c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2H0v2h24v-2h-4zM4 6h16v10H4V6z"/>
+                        </svg>
+                        <span id="current-pc-title" class="current-chat-title">PC</span>
+                    </button>
+                </div>
             </div>
         </header>
 
@@ -114,7 +119,7 @@
             </div>
         </main>
 
-        <div id="antigravity-interactive-slot" class="antigravity-interactive-slot hidden"></div>
+        <div id="antigravity-interactive-slot" class="antigravity-interactive-slot"></div>
 
         <footer class="app-footer">
             <div id="attachment-preview-bar" class="attachment-preview-bar hidden"></div>
@@ -485,6 +490,6 @@
         </div>
     </div>
 
-    <script src="/static/app.js?v=9.0"></script>
+    <script src="/static/app.js?v=9.1"></script>
 </body>
 </html>

@@ -2183,32 +2183,73 @@ body {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 36px;
-    height: 36px;
+    gap: 5px;
+    height: 34px;
+    padding: 0 11px;
     border-radius: 10px;
-    background: rgba(255, 255, 255, 0.06);
-    border: 1px solid rgba(255, 255, 255, 0.14);
+    font-size: 0.78rem;
+    font-weight: 600;
+    background: rgba(255, 255, 255, 0.07);
+    border: 1px solid rgba(255, 255, 255, 0.16);
     color: var(--text-main, #f1f5f9);
     cursor: pointer;
     transition: background 0.15s ease, border-color 0.15s ease;
 }
 
 .extras-gear-btn:hover {
-    background: rgba(255, 255, 255, 0.12);
-    border-color: rgba(255, 255, 255, 0.28);
+    background: rgba(255, 255, 255, 0.14);
+    border-color: rgba(255, 255, 255, 0.3);
 }
 
-.agy-control-bar {
+.agy-control-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    width: 100%;
+    padding-top: 4px;
+}
+
+.agy-control-row {
     display: flex;
     align-items: center;
     gap: 6px;
-    overflow-x: auto;
-    scrollbar-width: none;
-    padding: 2px 0;
+    width: 100%;
 }
 
-.agy-control-bar::-webkit-scrollbar {
-    display: none;
+.agy-control-row .chat-selector-btn {
+    min-width: 0;
+    justify-content: center;
+    padding: 6px 10px;
+    font-size: 0.8rem;
+}
+
+.agy-control-row-primary #chat-selector-btn {
+    flex: 1.2;
+}
+
+.agy-control-row-primary #model-selector-btn {
+    flex: 1;
+}
+
+.agy-control-row-secondary .chat-selector-btn {
+    flex: 1;
+}
+
+.chat-container {
+    -webkit-overflow-scrolling: touch;
+    contain: layout style;
+}
+
+.message-content a,
+.message-content a:visited {
+    color: #38bdf8;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    word-break: break-word;
+}
+
+.message-content a:hover {
+    color: #7dd3fc;
 }
 
 .permissions-mode-btn,

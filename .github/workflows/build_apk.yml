@@ -70,17 +70,14 @@ jobs:
       - name: Publicar Release directa para celular
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.3.0
-          name: TARS Android v1.3.0 - Release Firmado
+          tag_name: v1.3.1
+          name: TARS Android v1.3.1 - Release Firmado
           body: |
-            TARS Assistant v1.3.0 para Android:
-            - Soporte completo para Antigravity 2.0 (Fijados, Proyectos, + Nuevo Chat, busqueda)
-            - Modelos Antigravity 2.0 (Gemini 4 Neon/Carbon/Hydrogen, Orchestrator, Claude 5.5)
-            - Control de permisos / Turbo y comandos slash (/plan, /boost, /compact, etc.)
-            - Respuestas interactivas en vivo (preguntas ask_question, permisos, subagentes y planes)
-            - Modo Llamada bidireccional con control de silencio de voz IA
-            - OpenCode separado como modo Extra opcional
-            - Conexion segura HTTPS con TLS pinning, QR scanner y autenticacion por token
+            TARS Assistant v1.3.1 para Android:
+            - Interfaz fluida: /api/sync optimizado con snapshot CDP unico en cache y carga instantanea de chats
+            - Header reorganizado en 2 filas claras (Chat, Modelo, Modo/Turbo, / Comandos, PC y Extras) sin textos cortados
+            - Enlaces en modo oscuro con alto contraste cyan
+            - Modo Llamada con ganancia bidireccional (altavoz 2.4x con compresor + microfono 1.8x) y ruteo automatico altavoz/auriculares en Android
           draft: false
           prerelease: false
           files: build_output/TARS-Assistant.apk
