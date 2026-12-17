@@ -1767,79 +1767,188 @@ function updateChatsTabsUI() {
     tabOpen.classList.toggle('active', currentChatsTab === 'opencode');
 }
 
+const chatsSearchInput = document.getElementById('chats-search-input');
+const newChatBtn = document.getElementById('new-chat-btn');
+let cachedChatsData = null;
+
+function isExtraOpenCodeEnabled() {
+    try {
+        return localStorage.getItem('tars_extra_opencode_enabled') === '1';
+    } catch (e) {
+        return false;
+    }
+}
+
+function renderChatsFromData(data) {
+    if (!chatsList || !data) return;
+    let chats = Array.isArray(data.chats) ? [...data.chats] : [];
+
+    const existeActivo = activeChatId && chats.some(c => c.id === activeChatId);
+    if (data.current_id && !existeActivo) {
+        activeChatId = data.current_id;
+    }
+
+    if (data.active_pc && typeof updateActivePcUI === 'function') {
+        updateActivePcUI(data.active_pc);
+    }
+
+    if (isExtraOpenCodeEnabled() && currentChatsTab === 'opencode') {
+        chats = chats.filter(c => c.cerebro === 'opencode');
+    } else {
+        chats = chats.filter(c => c.cerebro !== 'opencode');
+    }
+
+    const q = (chatsSearchInput && chatsSearchInput.value ? chatsSearchInput.value : '').trim().toLowerCase();
+    if (q) {
+        chats = chats.filter(c =>
+            String(c.title || '').toLowerCase().includes(q) ||
+            String(c.project || '').toLowerCase().includes(q)
+        );
+    }
+
+    updateChatsTabsUI();
+
+    if (chats.length === 0) {
+        const msg = (isExtraOpenCodeEnabled() && currentChatsTab === 'opencode')
+            ? 'Sin chats en OpenCode todavia'
+            : (data.error || 'No se detectaron chats abiertos');
+        chatsList.innerHTML = `<div class="empty-chats">${escapeHtml(String(msg || ""))}</div>`;
+        return;
+    }
+
+    chats.sort((a, b) => {
+        const pinDiff = (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0);
+        if (pinDiff !== 0) return pinDiff;
+        const ordA = typeof a.sidebar_order === 'number' ? a.sidebar_order : 9999;
+        const ordB = typeof b.sidebar_order === 'number' ? b.sidebar_order : 9999;
+        return ordA - ordB;
+    });
+
+    chatsList.innerHTML = '';
+
+    const createChatItem = (chat) => {
+        const item = document.createElement('div');
+        const isOffline = chat.pc_online === false;
+        item.className = `chat-item ${(chat.id === activeChatId && chat.active) ? 'active' : ''} ${isOffline ? 'chat-item-offline' : ''}`;
+
+        const pcBadgeClass = chat.is_local ? 'local' : (isOffline ? 'offline' : 'remote');
+        const pcName = chat.cerebro === 'opencode' ? 'OpenCode' : (chat.pc_name || (chat.is_local ? 'Local' : 'Remoto'));
+        const pinBadge = chat.pinned ? '<span class="chat-pin-badge">Fijado</span>' : '';
+        const ageBadge = chat.age_label ? `<span class="chat-age-badge">${escapeHtml(String(chat.age_label))}</span>` : '';
+        const loadingDot = chat.is_loading ? '<span class="chat-loading-dot" title="Respondiendo"></span>' : '';
+        const statusTag = isOffline ? '<span class="chat-offline-tag">Offline</span>' : '';
+        const activeBadge = chat.active ? '<span class="chat-item-badge">Activo</span>' : '';
+
+        item.innerHTML = `
+            <div class="chat-item-header">
+                <span class="chat-item-title">${loadingDot}${escapeHtml(String(chat.title || ""))}</span>
+                <div class="chat-item-meta">
+                    ${ageBadge}
+                    ${pinBadge}
+                    <span class="chat-pc-badge ${pcBadgeClass}">${escapeHtml(String(pcName || ""))}</span>
+                    ${statusTag}
+                    ${activeBadge}
+                </div>
+            </div>
+        `;
+
+        if (chat.active && currentChatTitle) {
+            currentChatTitle.innerText = chat.title;
+        }
+
+        item.addEventListener('click', () => {
+            switchAntigravityChat(chat.id, chat.pc_id);
+        });
+        return item;
+    };
+
+    if (isExtraOpenCodeEnabled() && currentChatsTab === 'opencode') {
+        chats.forEach(c => chatsList.appendChild(createChatItem(c)));
+        return;
+    }
+
+    const pinned = chats.filter(c => c.pinned);
+    const regular = chats.filter(c => !c.pinned);
+
+    if (pinned.length > 0) {
+        const hdr = document.createElement('div');
+        hdr.className = 'chats-section-header';
+        hdr.innerText = 'Fijados';
+        chatsList.appendChild(hdr);
+        pinned.forEach(c => chatsList.appendChild(createChatItem(c)));
+    }
+
+    if (regular.length > 0) {
+        const hdr = document.createElement('div');
+        hdr.className = 'chats-section-header';
+        hdr.innerText = 'Proyectos';
+        chatsList.appendChild(hdr);
+
+        const groups = new Map();
+        regular.forEach(c => {
+            const proj = (c.project && String(c.project).trim()) ? String(c.project).trim() : 'General';
+            if (!groups.has(proj)) groups.set(proj, []);
+            groups.get(proj).push(c);
+        });
+
+        groups.forEach((groupChats, projName) => {
+            const ph = document.createElement('div');
+            ph.className = 'chats-project-header';
+            ph.innerText = projName;
+            chatsList.appendChild(ph);
+            groupChats.forEach(c => chatsList.appendChild(createChatItem(c)));
+        });
+    }
+}
+
 async function loadChatsList() {
     if (!chatsList) return;
     chatsList.innerHTML = '<div class="loading-chats">Buscando chats abiertos...</div>';
     try {
-        const resp = await fetch('/api/chats');
+        const url = isExtraOpenCodeEnabled() ? '/api/chats?include_opencode=1' : '/api/chats';
+        const resp = await fetch(url);
         const data = await resp.json();
-        let chats = data.chats || [];
-
-        // No pisar el chat que el usuario ya tiene abierto: solo adoptar el
-        // current del server si el activo ya no existe o no se eligio nunca.
-        const existeActivo = activeChatId && chats.some(c => c.id === activeChatId);
-        if (data.current_id && !existeActivo) {
-            activeChatId = data.current_id;
-        }
-
-        if (data.active_pc && typeof updateActivePcUI === 'function') {
-            updateActivePcUI(data.active_pc);
-        }
-
-        // Filtro por cerebro: tabs separados de OpenCode y Antigravity
-        if (currentChatsTab === 'opencode') {
-            chats = chats.filter(c => c.cerebro === 'opencode');
-        } else {
-            chats = chats.filter(c => c.cerebro !== 'opencode');
-        }
-
-        updateChatsTabsUI();
-
-        if (chats.length === 0) {
-            const msg = currentChatsTab === 'opencode'
-                ? 'Sin chats en OpenCode todavia'
-                : (data.error || 'No se detectaron chats abiertos');
-            chatsList.innerHTML = `<div class="empty-chats">${escapeHtml(String(msg || ""))}</div>`;
-            return;
-        }
-
-        chatsList.innerHTML = '';
-        chats.forEach(chat => {
-            const item = document.createElement('div');
-            const isOffline = chat.pc_online === false;
-            item.className = `chat-item ${(chat.id === activeChatId && chat.active) ? 'active' : ''} ${isOffline ? 'chat-item-offline' : ''}`;
-            
-            const pcBadgeClass = chat.is_local ? 'local' : (isOffline ? 'offline' : 'remote');
-            const pcName = chat.cerebro === 'opencode' ? 'OpenCode' : (chat.pc_name || (chat.is_local ? 'Local' : 'Remoto'));
-            const pinBadge = chat.pinned ? '<span class="chat-pin-badge">Fijado</span>' : '';
-            const statusTag = isOffline ? '<span class="chat-offline-tag">Offline</span>' : '';
-            const activeBadge = chat.active ? '<span class="chat-item-badge">Activo</span>' : '';
-
-            item.innerHTML = `
-                <div class="chat-item-header">
-                    <span class="chat-item-title">${escapeHtml(String(chat.title || ""))}</span>
-                    <div class="chat-item-meta">
-                        ${pinBadge}
-                        <span class="chat-pc-badge ${pcBadgeClass}">${escapeHtml(String(pcName || ""))}</span>
-                        ${statusTag}
-                        ${activeBadge}
-                    </div>
-                </div>
-            `;
-
-            if (chat.active && currentChatTitle) {
-                currentChatTitle.innerText = chat.title;
-            }
-
-            item.addEventListener('click', () => {
-                switchAntigravityChat(chat.id, chat.pc_id);
-            });
-
-            chatsList.appendChild(item);
-        });
+        cachedChatsData = data;
+        renderChatsFromData(data);
     } catch (err) {
         chatsList.innerHTML = '<div class="empty-chats">Error conectando con el servidor</div>';
     }
+}
+
+if (chatsSearchInput) {
+    chatsSearchInput.addEventListener('input', () => {
+        if (cachedChatsData) renderChatsFromData(cachedChatsData);
+    });
+}
+
+if (newChatBtn) {
+    newChatBtn.addEventListener('click', async () => {
+        closeChatsModal();
+        if (micStatusLabel) micStatusLabel.innerText = 'Creando nuevo chat...';
+        try {
+            const resp = await fetch('/api/antigravity/new_chat', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({})
+            });
+            const res = await resp.json();
+            if (res && res.success) {
+                activeChatId = res.id || res.chat_id || '';
+                renderedStepIndices.clear();
+                currentSyncIndex = 0;
+                if (chatContainer) chatContainer.innerHTML = '';
+                if (currentChatTitle) currentChatTitle.innerText = res.title || 'Nueva Conversacion';
+                appendMessage('assistant', 'Nuevo chat creado en Antigravity. Escribe o habla para comenzar.', null, null, false);
+                showWhatsAppToast('Nuevo chat', 'Conversacion iniciada');
+            } else {
+                showWhatsAppToast('Antigravity', (res && res.error) ? res.error : 'No se pudo crear el chat');
+            }
+        } catch (e) {
+            showWhatsAppToast('Error', 'No se pudo crear el nuevo chat');
+        } finally {
+            if (micStatusLabel) micStatusLabel.innerText = 'Toca para hablar';
+        }
+    });
 }
 
 function renderChatHistory(messages, lastStepIndex) {
@@ -2063,12 +2172,42 @@ async function loadModelsList() {
         if (data.current_model) {
             updateCurrentModelUI(data.current_model);
         }
+        if (data.current_model && currentModelTitle) {
+            currentModelTitle.innerText = formatShortModelName(data.current_model);
+        }
         if (models.length === 0) {
             modelsList.innerHTML = '<div class="empty-chats">No se pudieron leer los modelos</div>';
             return;
         }
         modelsList.innerHTML = '';
         models.forEach(m => {
+            if (m.is_orchestrator && Array.isArray(m.sub_models)) {
+                const group = document.createElement('div');
+                group.className = 'model-orchestrator-group';
+                const hdr = document.createElement('div');
+                hdr.className = 'chats-section-header';
+                hdr.innerText = m.name || 'Orchestrator';
+                group.appendChild(hdr);
+                m.sub_models.forEach(sub => {
+                    const subCard = document.createElement('div');
+                    subCard.className = `model-item model-sub-item ${sub.active ? 'active' : ''}`;
+                    const badge = sub.active ? '<span class="chat-item-badge">En uso</span>' : '';
+                    const subDisplay = sub.label || (sub.effort ? `${sub.name} (${sub.effort})` : sub.name);
+                    subCard.innerHTML = `
+                        <div class="model-item-top">
+                            <span class="model-item-name">${escapeHtml(String(subDisplay || ""))}</span>
+                            ${badge}
+                        </div>
+                    `;
+                    subCard.addEventListener('click', () => {
+                        switchAntigravityModel(sub.label || sub.name, sub.effort || null, { is_orchestrator: true });
+                    });
+                    group.appendChild(subCard);
+                });
+                modelsList.appendChild(group);
+                return;
+            }
+
             const card = document.createElement('div');
             card.className = `model-item ${m.active ? 'active' : ''}`;
 
@@ -2085,12 +2224,11 @@ async function loadModelsList() {
 
             const variantes = Array.isArray(m.variants) ? m.variants.map(v => String(v)) : [];
             if (variantes.length > 0) {
-                // Pastillas de variant de OpenCode (default, high, medium, low...)
                 const pills = document.createElement('div');
                 pills.className = 'effort-pills';
                 const titulosVariante = {
-                    low: 'Rápido (Low)', medium: 'Medio (Med)',
-                    high: 'Máximo (High)', default: 'Equilibrado (Default)'
+                    low: 'Rapido (Low)', medium: 'Medio (Med)',
+                    high: 'Maximo (High)', default: 'Equilibrado (Default)'
                 };
                 variantes.forEach(v => {
                     const vLower = v.toLowerCase();
@@ -2110,7 +2248,7 @@ async function loadModelsList() {
                 ['Low', 'Medium', 'High'].forEach(eff => {
                     const pill = document.createElement('button');
                     pill.className = `effort-pill ${(m.active && (data.current_model || '').toLowerCase().includes(eff.toLowerCase())) || (!m.active && m.effort === eff) ? 'active' : ''}`;
-                    pill.innerText = eff === 'Low' ? 'Rápido (Low)' : (eff === 'Medium' ? 'Medio (Med)' : 'Máximo (High)');
+                    pill.innerText = eff === 'Low' ? 'Rapido (Low)' : (eff === 'Medium' ? 'Medio (Med)' : 'Maximo (High)');
                     pill.addEventListener('click', (e) => {
                         e.stopPropagation();
                         switchAntigravityModel(m.name, eff);
@@ -2135,6 +2273,9 @@ async function switchAntigravityModel(modelName, effort = null, extra = null) {
     closeModelsModal();
     micStatusLabel.innerText = `Cambiando a ${modelName}...`;
     const cuerpo = { model: modelName, effort: effort };
+    if (extra && extra.is_orchestrator) {
+        cuerpo.is_orchestrator = true;
+    }
     // Modelos de OpenCode viajan con id, proveedor y variant exactos
     if (extra && extra.id) {
         cuerpo.model_id = extra.id;
@@ -2176,7 +2317,381 @@ if (modelsModalOverlay) {
 }
 
 // ===== SELECTOR DE CEREBRO: OpenCode o Antigravity =====
-let currentCerebro = 'opencode';
+let currentCerebro = 'antigravity';
+
+// ===== MENU DE EXTRAS (Controles de PC, QR Android y OpenCode Opcional) =====
+const extrasModalBtn = document.getElementById('extras-modal-btn');
+const extrasModal = document.getElementById('extras-modal');
+const extrasModalOverlay = document.getElementById('extras-modal-overlay');
+const extrasModalClose = document.getElementById('extras-modal-close');
+const androidQrScanBtn = document.getElementById('android-qr-scan-btn');
+const extraOpenCodeToggle = document.getElementById('extra-opencode-toggle');
+
+function applyOpenCodeExtraVisibility() {
+    const enabled = isExtraOpenCodeEnabled();
+    const chatsBrainSel = document.getElementById('chats-brain-selector');
+    const modelsBrainSel = document.getElementById('brain-selector');
+    if (chatsBrainSel) chatsBrainSel.classList.toggle('hidden', !enabled);
+    if (modelsBrainSel) modelsBrainSel.classList.toggle('hidden', !enabled);
+    if (extraOpenCodeToggle) extraOpenCodeToggle.checked = enabled;
+    if (!enabled) {
+        currentChatsTab = 'antigravity';
+        if (currentCerebro === 'opencode') {
+            elegirCerebro('antigravity');
+        }
+    }
+}
+
+if (extrasModalBtn && extrasModal) {
+    extrasModalBtn.addEventListener('click', () => extrasModal.classList.remove('hidden'));
+}
+if (extrasModalClose && extrasModal) {
+    extrasModalClose.addEventListener('click', () => extrasModal.classList.add('hidden'));
+}
+if (extrasModalOverlay && extrasModal) {
+    extrasModalOverlay.addEventListener('click', () => extrasModal.classList.add('hidden'));
+}
+if (androidQrScanBtn) {
+    if (window.AndroidBridge && typeof window.AndroidBridge.openQrScanner === 'function') {
+        androidQrScanBtn.classList.remove('hidden');
+        androidQrScanBtn.addEventListener('click', () => {
+            if (extrasModal) extrasModal.classList.add('hidden');
+            try { window.AndroidBridge.openQrScanner(); } catch (e) {}
+        });
+    }
+}
+if (extraOpenCodeToggle) {
+    extraOpenCodeToggle.addEventListener('change', () => {
+        try {
+            localStorage.setItem('tars_extra_opencode_enabled', extraOpenCodeToggle.checked ? '1' : '0');
+        } catch (e) {}
+        applyOpenCodeExtraVisibility();
+    });
+}
+applyOpenCodeExtraVisibility();
+
+// ===== CONTROL DE PERMISOS / TURBO ANTIGRAVITY =====
+const permissionsModeBtn = document.getElementById('permissions-mode-btn');
+const currentPermissionsTitle = document.getElementById('current-permissions-title');
+const permissionsModal = document.getElementById('permissions-modal');
+const permissionsModalOverlay = document.getElementById('permissions-modal-overlay');
+const permissionsModalClose = document.getElementById('permissions-modal-close');
+const permissionsList = document.getElementById('permissions-list');
+
+function updatePermissionsUI(presetInfo) {
+    if (!currentPermissionsTitle || !presetInfo) return;
+    const rawLabel = (typeof presetInfo === 'object') ? (presetInfo.current || '') : String(presetInfo || '');
+    const locked = Boolean(typeof presetInfo === 'object' && presetInfo.locked);
+    if (!rawLabel) return;
+    const shortLabel = String(rawLabel)
+        .replace(/^Auto\s*[-:]?\s*/i, '')
+        .replace(/^Turbo$/i, 'Turbo');
+    currentPermissionsTitle.innerText = shortLabel || 'Auto';
+    if (permissionsModeBtn) {
+        permissionsModeBtn.classList.toggle('turbo-active', /turbo/i.test(String(rawLabel)));
+        permissionsModeBtn.disabled = locked;
+        permissionsModeBtn.style.opacity = locked ? '0.6' : '';
+        permissionsModeBtn.title = locked ? 'Bloqueado mientras el agente ejecuta' : 'Modo de permisos / Turbo';
+    }
+}
+
+async function loadPermissionsOptions() {
+    if (!permissionsList) return;
+    permissionsList.innerHTML = '<div class="loading-chats">Leyendo modos de ejecucion...</div>';
+    try {
+        const resp = await fetch('/api/antigravity/permissions?options=1');
+        const data = await resp.json();
+        const opts = Array.isArray(data.options) ? data.options : [];
+        if (data.current) updatePermissionsUI(data);
+        if (data.locked) {
+            permissionsList.innerHTML = '<div class="empty-chats">No se puede cambiar el modo mientras el agente esta ejecutando</div>';
+            return;
+        }
+        if (opts.length === 0) {
+            permissionsList.innerHTML = '<div class="empty-chats">No se detectaron presets en Antigravity</div>';
+            return;
+        }
+        permissionsList.innerHTML = '';
+        opts.forEach(opt => {
+            const btn = document.createElement('div');
+            const isSelected = Boolean(opt.selected);
+            const isDisabled = Boolean(opt.disabled);
+            btn.className = `model-item ${isSelected ? 'active' : ''} ${isDisabled ? 'chat-item-offline' : ''}`;
+            const badge = isSelected ? '<span class="chat-item-badge">Activo</span>' : '';
+            btn.innerHTML = `
+                <div class="model-item-top">
+                    <span class="model-item-name">${escapeHtml(String(opt.label || ''))}</span>
+                    ${badge}
+                </div>
+                ${opt.description ? `<div class="permission-opt-desc">${escapeHtml(String(opt.description))}</div>` : ''}
+            `;
+            btn.addEventListener('click', async () => {
+                if (isDisabled) return;
+                if (permissionsModal) permissionsModal.classList.add('hidden');
+                try {
+                    const r = await fetch('/api/antigravity/permissions', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ preset: opt.id || opt.label, id: opt.id || '' })
+                    });
+                    const res = await r.json();
+                    if (res && res.success) {
+                        updatePermissionsUI(res);
+                        showWhatsAppToast('Modo actualizado', res.current || opt.label);
+                    } else {
+                        showWhatsAppToast('Antigravity', (res && res.error) ? res.error : 'No se pudo cambiar el modo');
+                    }
+                } catch (e) {
+                    showWhatsAppToast('Error', 'No se pudo cambiar el preset');
+                }
+            });
+            permissionsList.appendChild(btn);
+        });
+    } catch (e) {
+        permissionsList.innerHTML = '<div class="empty-chats">Error conectando con el servidor</div>';
+    }
+}
+
+if (permissionsModeBtn && permissionsModal) {
+    permissionsModeBtn.addEventListener('click', () => {
+        permissionsModal.classList.remove('hidden');
+        loadPermissionsOptions();
+    });
+}
+if (permissionsModalClose && permissionsModal) {
+    permissionsModalClose.addEventListener('click', () => permissionsModal.classList.add('hidden'));
+}
+if (permissionsModalOverlay && permissionsModal) {
+    permissionsModalOverlay.addEventListener('click', () => permissionsModal.classList.add('hidden'));
+}
+
+// ===== COMANDOS SLASH ANTIGRAVITY =====
+const slashCmdBtn = document.getElementById('slash-cmd-btn');
+const slashModal = document.getElementById('slash-modal');
+const slashModalOverlay = document.getElementById('slash-modal-overlay');
+const slashModalClose = document.getElementById('slash-modal-close');
+const slashList = document.getElementById('slash-list');
+
+const SLASH_COMMANDS_CATALOG = [
+    { cmd: '/plan', desc: 'Activa planificacion paso a paso antes de editar', direct: false },
+    { cmd: '/boost', desc: 'Modo de razonamiento profundo y verificacion rigurosa', direct: false },
+    { cmd: '/grill-me', desc: 'Entrevista breve para alinear decisiones de diseno', direct: false },
+    { cmd: '/teamwork', desc: 'Coordina multiples agentes en paralelo', direct: false },
+    { cmd: '/compact', desc: 'Resume la conversacion para liberar contexto', direct: true },
+    { cmd: '/goal', desc: 'Modo autonomo continuo hasta cumplir el objetivo', direct: false },
+    { cmd: '/learn', desc: 'Guarda aprendizajes o correcciones del proyecto', direct: false }
+];
+
+function renderSlashCommandsList() {
+    if (!slashList) return;
+    slashList.innerHTML = '';
+    SLASH_COMMANDS_CATALOG.forEach(item => {
+        const card = document.createElement('div');
+        card.className = 'model-item';
+        card.innerHTML = `
+            <div class="model-item-top">
+                <span class="model-item-name">${escapeHtml(item.cmd)}</span>
+                <span class="chat-pc-badge local">${item.direct ? 'Directo' : 'Insertar'}</span>
+            </div>
+            <div class="permission-opt-desc">${escapeHtml(item.desc)}</div>
+        `;
+        card.addEventListener('click', async () => {
+            if (slashModal) slashModal.classList.add('hidden');
+            if (item.direct) {
+                try {
+                    const r = await fetch('/api/antigravity/slash', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ command: item.cmd })
+                    });
+                    const res = await r.json();
+                    if (res && res.success) {
+                        showWhatsAppToast('Comando enviado', item.cmd);
+                    } else {
+                        showWhatsAppToast('Antigravity', (res && res.error) ? res.error : 'No se pudo ejecutar');
+                    }
+                } catch (e) {
+                    showWhatsAppToast('Error', 'Fallo al enviar comando');
+                }
+            } else if (textInput) {
+                const cur = textInput.value || '';
+                textInput.value = cur.startsWith(item.cmd) ? cur : `${item.cmd} ${cur}`.trimStart();
+                textInput.focus();
+            }
+        });
+        slashList.appendChild(card);
+    });
+}
+
+if (slashCmdBtn && slashModal) {
+    slashCmdBtn.addEventListener('click', () => {
+        slashModal.classList.remove('hidden');
+        renderSlashCommandsList();
+    });
+}
+if (slashModalClose && slashModal) {
+    slashModalClose.addEventListener('click', () => slashModal.classList.add('hidden'));
+}
+if (slashModalOverlay && slashModal) {
+    slashModalOverlay.addEventListener('click', () => slashModal.classList.add('hidden'));
+}
+
+// ===== INTERACCIONES EN VIVO ANTIGRAVITY (Preguntas, Permisos, Subagentes, Planes) =====
+const antigravityInteractiveSlot = document.getElementById('antigravity-interactive-slot');
+let lastAgyInteractiveSignature = '';
+
+async function sendAntigravityInteractiveReply(payload) {
+    try {
+        const body = Object.assign({ chat_id: activeChatId || '' }, payload || {});
+        const r = await fetch('/api/antigravity/interactive/reply', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body)
+        });
+        const res = await r.json();
+        if (res && res.success) {
+            if (antigravityInteractiveSlot) antigravityInteractiveSlot.innerHTML = '';
+            lastAgyInteractiveSignature = '';
+            showWhatsAppToast('Antigravity', 'Respuesta enviada');
+        } else {
+            showWhatsAppToast('Antigravity', (res && res.error) ? res.error : 'No se pudo responder');
+        }
+    } catch (e) {
+        showWhatsAppToast('Error', 'Error enviando respuesta a Antigravity');
+    }
+}
+
+function renderAntigravityInteractiveCard(interactive) {
+    if (!antigravityInteractiveSlot) return;
+    if (!interactive || !interactive.type) {
+        if (lastAgyInteractiveSignature !== '') {
+            antigravityInteractiveSlot.innerHTML = '';
+            lastAgyInteractiveSignature = '';
+        }
+        return;
+    }
+    const sig = JSON.stringify(interactive);
+    if (sig === lastAgyInteractiveSignature) return;
+    lastAgyInteractiveSignature = sig;
+
+    const card = document.createElement('div');
+    card.className = 'agy-interactive-card';
+
+    if (interactive.type === 'ask_question') {
+        const progress = interactive.progress ? `<span class="agy-int-badge">${escapeHtml(String(interactive.progress))}</span>` : '';
+        const multiSelect = Boolean(interactive.multi_select);
+        const hasWritein = Boolean(interactive.has_writein);
+        const hasDismiss = Boolean(interactive.has_dismiss);
+
+        card.innerHTML = `
+            <div class="agy-int-header">
+                <span>Pregunta de Antigravity</span>
+                ${progress}
+            </div>
+            <div class="agy-int-title">${escapeHtml(String(interactive.question || 'Selecciona una opcion'))}</div>
+            <div class="agy-int-options"></div>
+            ${multiSelect ? `<div class="agy-int-actions"><button type="button" class="agy-btn-primary agy-multi-submit">${escapeHtml(String(interactive.submit_label || 'Enviar seleccion'))}</button></div>` : ''}
+            ${(hasWritein || hasDismiss) ? `
+                <div class="agy-int-writein">
+                    ${hasWritein ? '<input type="text" class="agy-writein-input" placeholder="Escribir respuesta personalizada..." /><button type="button" class="agy-btn-primary agy-writein-send">Enviar</button>' : ''}
+                    ${hasDismiss ? '<button type="button" class="agy-btn-ghost agy-dismiss-btn">Omitir</button>' : ''}
+                </div>
+            ` : ''}
+        `;
+
+        const optsBox = card.querySelector('.agy-int-options');
+        const options = Array.isArray(interactive.options) ? interactive.options : [];
+        const selectedIds = new Set(
+            options.filter(o => o && o.checked).map(o => String(o.id))
+        );
+
+        options.forEach((opt, idx) => {
+            const optId = String(opt.id != null ? opt.id : idx);
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = `agy-option-btn ${selectedIds.has(optId) ? 'active' : ''}`;
+            btn.innerText = opt.text || optId || `Opcion ${idx + 1}`;
+            btn.addEventListener('click', () => {
+                if (multiSelect) {
+                    if (selectedIds.has(optId)) {
+                        selectedIds.delete(optId);
+                        btn.classList.remove('active');
+                    } else {
+                        selectedIds.add(optId);
+                        btn.classList.add('active');
+                    }
+                } else {
+                    sendAntigravityInteractiveReply({
+                        type: 'ask_question',
+                        option_id: optId
+                    });
+                }
+            });
+            optsBox.appendChild(btn);
+        });
+
+        const multiSubmit = card.querySelector('.agy-multi-submit');
+        if (multiSubmit) {
+            multiSubmit.addEventListener('click', () => {
+                if (selectedIds.size === 0) return;
+                sendAntigravityInteractiveReply({
+                    type: 'ask_question',
+                    option_ids: Array.from(selectedIds)
+                });
+            });
+        }
+
+        const writeInput = card.querySelector('.agy-writein-input');
+        const writeSend = card.querySelector('.agy-writein-send');
+        const dismissBtn = card.querySelector('.agy-dismiss-btn');
+        if (writeSend && writeInput) {
+            writeSend.addEventListener('click', () => {
+                const txt = (writeInput.value || '').trim();
+                if (!txt) return;
+                sendAntigravityInteractiveReply({ type: 'ask_question', writein_text: txt });
+            });
+        }
+        if (dismissBtn) {
+            dismissBtn.addEventListener('click', () => {
+                sendAntigravityInteractiveReply({ type: 'ask_question', action: 'dismiss' });
+            });
+        }
+    } else if (interactive.type === 'permission_card' || interactive.type === 'plan_proceed') {
+        const badgeText = interactive.badge || (interactive.type === 'plan_proceed' ? 'Plan listo' : 'Accion requerida');
+        const titleText = interactive.title || (interactive.type === 'plan_proceed' ? 'Plan esperando aprobacion' : 'Autorizar accion en Antigravity');
+        card.innerHTML = `
+            <div class="agy-int-header">
+                <span>${escapeHtml(String(badgeText))}</span>
+            </div>
+            <div class="agy-int-title">${escapeHtml(String(titleText))}</div>
+            ${interactive.command ? `<pre class="agy-int-cmd">${escapeHtml(String(interactive.command))}</pre>` : ''}
+            <div class="agy-int-actions"></div>
+        `;
+        const actionsBox = card.querySelector('.agy-int-actions');
+        const actions = Array.isArray(interactive.actions) ? interactive.actions : [];
+        actions.forEach((act, idx) => {
+            const label = String(act.label || 'Accion');
+            const testid = String(act.testid || '');
+            const isDanger = /(deny|reject|cancel|rechazar|denegar)/i.test(`${label} ${testid}`);
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = isDanger ? 'agy-btn-danger' : 'agy-btn-primary';
+            btn.innerText = label;
+            btn.addEventListener('click', () => {
+                sendAntigravityInteractiveReply({
+                    type: interactive.type,
+                    action_index: typeof act.index === 'number' ? act.index : idx,
+                    label: label,
+                    testid: testid
+                });
+            });
+            actionsBox.appendChild(btn);
+        });
+    }
+
+    antigravityInteractiveSlot.innerHTML = '';
+    antigravityInteractiveSlot.appendChild(card);
+}
 
 function updateBrainUI(cerebro, disponible = {}) {
     currentCerebro = (cerebro === 'antigravity') ? 'antigravity' : 'opencode';
@@ -2896,8 +3411,12 @@ async function syncWithAntigravity() {
             }
         }
 
-        // Card de permiso pendiente de OpenCode
+        // Card de permiso pendiente de OpenCode y estado interactivo de Antigravity
         updatePermissionCard(data.permission_pending || null, data.chat_id || activeChatId);
+        if (data.permissions_preset) {
+            updatePermissionsUI(data.permissions_preset);
+        }
+        renderAntigravityInteractiveCard(data.antigravity_interactive || null);
 
         if (data.chat_changed) {
             if (chatContainer) {
@@ -3042,6 +3561,7 @@ class VoiceCallClient {
         this.activePlaybackSources = new Set();
         this.nextPlayTime = 0;
         this.isMuted = false;
+        this.isAgentMuted = false;
         this.isCalling = false;
         this.isTearingDown = false;
         this.hadServerError = false;
@@ -3234,7 +3754,7 @@ class VoiceCallClient {
 
         if (this.audioCtx.audioWorklet && typeof AudioWorkletNode !== 'undefined') {
             try {
-                await this.audioCtx.audioWorklet.addModule('/static/voice_call_worklet.js?v=8.3');
+                await this.audioCtx.audioWorklet.addModule('/static/voice_call_worklet.js?v=9.0');
 
                 const workletNode = new AudioWorkletNode(this.audioCtx, 'voice-call-pcm-processor');
                 workletNode.port.onmessage = (event) => {
@@ -3384,6 +3904,16 @@ class VoiceCallClient {
                         const msg = JSON.parse(event.data);
                         if (msg && msg.type === 'ended') {
                             this.hangup();
+                        } else if (msg && msg.type === 'status') {
+                            if (typeof msg.agent_muted === 'boolean') {
+                                this.isAgentMuted = msg.agent_muted;
+                                this.updateAgentMuteUI();
+                            }
+                            if (msg.warning && this.els.subtitle) {
+                                this.els.subtitle.innerText = msg.warning;
+                            } else if (msg.speaker && this.els.subtitle && !this.isMuted) {
+                                this.els.subtitle.innerText = `Hablando: ${msg.speaker}`;
+                            }
                         } else if (msg && msg.error) {
                             this.hadServerError = true;
                             this.setState('error', msg.error);
@@ -3435,6 +3965,23 @@ class VoiceCallClient {
             });
         }
         this.updateMuteUI();
+    }
+
+    updateAgentMuteUI() {
+        const { agentMuteBtn, agentMuteLabel } = this.els;
+        if (agentMuteBtn) {
+            agentMuteBtn.classList.toggle('is-muted', this.isAgentMuted);
+        }
+        if (agentMuteLabel) {
+            agentMuteLabel.innerText = this.isAgentMuted ? 'Voz IA silenciada' : 'Silenciar voz IA';
+        }
+    }
+
+    toggleAgentMute() {
+        if (!this.isCalling || !this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+        try {
+            this.ws.send(JSON.stringify({ type: 'agent_mute' }));
+        } catch (e) {}
     }
 
     cleanupResources() {
@@ -3511,6 +4058,7 @@ class VoiceCallClient {
 const voiceCallOpenBtn = document.getElementById('voice-call-open-btn');
 const voiceCallOverlay = document.getElementById('voice-call-overlay');
 const voiceCallMuteBtn = document.getElementById('voice-call-mute-btn');
+const voiceCallAgentMuteBtn = document.getElementById('voice-call-agent-mute-btn');
 const voiceCallHangupBtn = document.getElementById('voice-call-hangup-btn');
 
 const voiceCallClient = new VoiceCallClient({
@@ -3523,7 +4071,9 @@ const voiceCallClient = new VoiceCallClient({
     muteBtn: voiceCallMuteBtn,
     micOnIcon: document.getElementById('voice-call-mic-on-icon'),
     micOffIcon: document.getElementById('voice-call-mic-off-icon'),
-    muteLabel: document.getElementById('voice-call-mute-label')
+    muteLabel: document.getElementById('voice-call-mute-label'),
+    agentMuteBtn: voiceCallAgentMuteBtn,
+    agentMuteLabel: document.getElementById('voice-call-agent-mute-label')
 });
 window.voiceCallClient = voiceCallClient;
 
@@ -3535,6 +4085,11 @@ if (voiceCallOpenBtn) {
 if (voiceCallMuteBtn) {
     voiceCallMuteBtn.addEventListener('click', () => {
         voiceCallClient.toggleMute();
+    });
+}
+if (voiceCallAgentMuteBtn) {
+    voiceCallAgentMuteBtn.addEventListener('click', () => {
+        voiceCallClient.toggleAgentMute();
     });
 }
 if (voiceCallHangupBtn) {

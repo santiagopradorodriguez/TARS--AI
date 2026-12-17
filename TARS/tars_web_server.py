@@ -1082,95 +1082,123 @@ def get_antigravity_chats():
     current_id = ""
     cdp_scanned_sidebar = False
 
-    js_scan = """
+    js_scan = r"""
     (() => {
         const rawPath = window.location.pathname.replace('/c/', '').split('?')[0];
         const curIds = decodeURIComponent(rawPath).split('+').map(s => s.trim()).filter(Boolean);
         const curId = curIds[0] || '';
         const foundMap = new Map();
+        let orderCounter = 0;
 
-        const isPinnedElement = (el) => {
-            if (!el) return false;
-            const row = el.closest('[data-testid^="convo-pill-"], [data-testid*="conversation-item"], [data-testid*="convo-item"], li, [role="listitem"]') || el;
-            const checkAttrs = (node) => {
-                if (!node || !node.getAttribute) return false;
-                const dp = (node.getAttribute('data-pinned') || node.getAttribute('data-is-pinned') || '').toLowerCase();
-                if (dp === 'true' || dp === '1') return true;
-                const tid = (node.getAttribute('data-testid') || '').toLowerCase();
-                if (tid.includes('pinned') || tid.includes('unpin')) return true;
-                const aria = (node.getAttribute('aria-label') || '').toLowerCase();
-                if (aria.includes('pinned') || aria.includes('fijado') || aria.includes('pineado') || aria.includes('unpin') || aria.includes('desfijar')) return true;
-                const cls = typeof node.className === 'string' ? node.className.toLowerCase() : '';
-                if (/(^|\s|[-_])pinned(\s|[-_]|$)/.test(cls)) return true;
-                return false;
-            };
-            if (checkAttrs(el) || checkAttrs(row)) return true;
-            if (row.querySelector('[data-pinned="true"], [data-is-pinned="true"], [data-testid*="pinned" i], [data-testid*="unpin" i], button[aria-label*="unpin" i], button[aria-label*="desfijar" i], [aria-pressed="true"][aria-label*="pin" i], [aria-pressed="true"][data-testid*="pin" i]')) {
-                return true;
-            }
-            let cur = row.parentElement;
-            let depth = 0;
-            while (cur && depth < 6) {
-                if (checkAttrs(cur)) return true;
-                const prev = cur.previousElementSibling;
-                if (prev) {
-                    const pt = (prev.innerText || prev.textContent || '').trim().toLowerCase();
-                    if (/^(pinned|fijados|pineados)(\s|\(|$)/.test(pt)) return true;
-                }
-                const hdr = cur.querySelector(':scope > h1, :scope > h2, :scope > h3, :scope > h4, :scope > header, :scope > [role="heading"], :scope > [data-testid*="header"]');
-                if (hdr && !hdr.contains(row)) {
-                    const ht = (hdr.innerText || hdr.textContent || '').trim().toLowerCase();
-                    if (/^(pinned|fijados|pineados)(\s|\(|$)/.test(ht)) return true;
-                }
-                cur = cur.parentElement;
-                depth += 1;
-            }
-            return false;
-        };
-
-        const add = (id, rawTitle, isAct, isPinned) => {
+        const add = (id, rawTitle, isAct, isPinned, projectName, isLoading, ageLabel, orderIdx) => {
             if (!id) return;
-            if (id.length < 20 || !/^[a-f0-9\\-]+$/i.test(id)) return;
-            let t = (rawTitle || '').replace(/\\s+/g, ' ').trim();
-            t = t.replace(/\\b(Delete|Archive|Rename|Pin|Unpin|Active|Cerrar|Eliminar|Fijar|Desfijar)\\b/gi, '').trim();
+            if (id.length < 20 || !/^[a-f0-9\-]+$/i.test(id)) return;
+            let t = (rawTitle || '').replace(/\s+/g, ' ').trim();
+            t = t.replace(/\b(Delete|Archive|Rename|Pin|Unpin|Active|Cerrar|Eliminar|Fijar|Desfijar|This computer)\b/gi, '').trim();
             const activeMatch = Boolean(isAct || curIds.includes(id));
             const prev = foundMap.get(id);
             if (prev) {
                 if (!prev.title && t) prev.title = t;
                 prev.active = prev.active || activeMatch;
                 prev.pinned = prev.pinned || Boolean(isPinned);
+                if (!prev.project && projectName) prev.project = projectName;
+                prev.is_loading = prev.is_loading || Boolean(isLoading);
+                if (!prev.age_label && ageLabel) prev.age_label = ageLabel;
+                if (typeof orderIdx === 'number' && (prev.sidebar_order === null || orderIdx < prev.sidebar_order)) {
+                    prev.sidebar_order = orderIdx;
+                }
                 return;
             }
-            foundMap.set(id, { id: id, title: t, active: activeMatch, pinned: Boolean(isPinned) });
+            foundMap.set(id, {
+                id: id,
+                title: t,
+                active: activeMatch,
+                pinned: Boolean(isPinned),
+                project: projectName || '',
+                is_loading: Boolean(isLoading),
+                age_label: ageLabel || '',
+                sidebar_order: (typeof orderIdx === 'number') ? orderIdx : null
+            });
         };
 
-        const pills = Array.from(document.querySelectorAll('[data-testid^="convo-pill-"], [data-testid*="conversation-item"], [data-testid*="convo-item"]'));
-        pills.forEach(p => {
-            const testId = p.getAttribute('data-testid') || '';
-            let id = testId.replace('convo-pill-', '').replace('conversation-item-', '').replace('convo-item-', '').trim();
-            if (!id) id = p.getAttribute('data-conversation-id') || p.getAttribute('data-convo-id') || '';
-            if (id) add(id, p.innerText || p.getAttribute('aria-label') || '', curIds.includes(id), isPinnedElement(p));
-        });
-
-        const links = Array.from(document.querySelectorAll('a[href*="/c/"]'));
-        links.forEach(a => {
-            const m = (a.getAttribute('href') || '').match(/\\/c\\/([a-f0-9\\-]{20,})/);
-            if (m) {
-                let t = a.getAttribute('aria-label') || '';
-                if (!t) {
-                    const l = a.innerText.split('\\n').map(s => s.trim()).filter(Boolean);
-                    t = l[0] || '';
+        const sidebar = document.querySelector('[data-testid="conversation-list-sidebar"]');
+        let scannedSidebar = false;
+        if (sidebar) {
+            scannedSidebar = true;
+            let section = 'other';
+            let currentProject = '';
+            const walk = (el) => {
+                if (!el || !el.getAttribute) return;
+                const tid = el.getAttribute('data-testid') || '';
+                if (tid === 'pinned-section-header') {
+                    section = 'pinned';
+                    currentProject = '';
+                } else if (tid === 'section-header') {
+                    const st = (el.innerText || '').trim().toLowerCase();
+                    if (st.startsWith('pinned') || st.startsWith('fijad')) {
+                        section = 'pinned';
+                        currentProject = '';
+                    } else if (st.startsWith('project')) {
+                        section = 'projects';
+                    }
+                } else if (tid === 'project-header-name') {
+                    currentProject = (el.innerText || '').replace(/\s+/g, ' ').trim();
+                    section = 'projects';
+                } else if (tid === 'conversation-row-sidebar') {
+                    const a = el.querySelector('a[href*="/c/"]');
+                    if (a) {
+                        const m = (a.getAttribute('href') || '').match(/\/c\/([a-f0-9\-]{20,})/);
+                        if (m) {
+                            let t = (a.getAttribute('aria-label') || '').trim();
+                            if (!t) {
+                                const lines = (el.innerText || '').split('\n').map(s => s.trim()).filter(Boolean);
+                                t = lines[0] || '';
+                            }
+                            const isLoading = Boolean(el.querySelector('[data-testid="status-loading-spinner"]'));
+                            const rawLines = (el.innerText || '').split('\n').map(s => s.trim()).filter(Boolean);
+                            let ageLabel = '';
+                            for (let i = rawLines.length - 1; i >= 0; i--) {
+                                const candidate = rawLines[i];
+                                if (/^\d+[mhdw]$/i.test(candidate)) {
+                                    ageLabel = candidate;
+                                    break;
+                                }
+                            }
+                            const isPinned = (section === 'pinned');
+                            const proj = (section === 'projects') ? currentProject : '';
+                            add(m[1], t, curIds.includes(m[1]), isPinned, proj, isLoading, ageLabel, orderCounter++);
+                        }
+                    }
+                    return;
                 }
-                add(m[1], t, curIds.includes(m[1]), isPinnedElement(a));
-            }
-        });
-
-        if (curId && curId.length >= 20 && !foundMap.has(curId)) {
-            let docT = (document.title || '').replace(/\\s*-\\s*Antigravity.*$/i, '').trim();
-            add(curId, docT, true, false);
+                for (const ch of (el.children || [])) {
+                    walk(ch);
+                }
+            };
+            walk(sidebar);
         }
 
-        return { current_ids: curIds, current_id: curId, found: Array.from(foundMap.values()) };
+        if (!scannedSidebar) {
+            const links = Array.from(document.querySelectorAll('a[href*="/c/"]'));
+            links.forEach(a => {
+                const m = (a.getAttribute('href') || '').match(/\/c\/([a-f0-9\-]{20,})/);
+                if (m) {
+                    let t = a.getAttribute('aria-label') || '';
+                    if (!t) {
+                        const l = a.innerText.split('\n').map(s => s.trim()).filter(Boolean);
+                        t = l[0] || '';
+                    }
+                    add(m[1], t, curIds.includes(m[1]), false, '', false, '', orderCounter++);
+                }
+            });
+        }
+
+        if (curId && curId.length >= 20 && !foundMap.has(curId)) {
+            let docT = (document.title || '').replace(/\s*-\s*Antigravity.*$/i, '').trim();
+            add(curId, docT, true, false, '', false, '', null);
+        }
+
+        return { current_ids: curIds, current_id: curId, scanned_sidebar: scannedSidebar, found: Array.from(foundMap.values()) };
     })()
     """
 
@@ -1192,7 +1220,7 @@ def get_antigravity_chats():
                     if clean_cid:
                         active_ids.add(clean_cid)
                 found_list = res.get("found", [])
-                if len(found_list) > 1:
+                if res.get("scanned_sidebar") or len(found_list) > 1:
                     cdp_scanned_sidebar = True
                 for ch in found_list:
                     ch_id = clean_convo_id(ch.get("id"))
@@ -1215,28 +1243,47 @@ def get_antigravity_chats():
     disk_chats = get_chats_from_disk(pinned_ids=known_pinned_ids)
     last_used_map = _read_chat_last_used()
 
-    # Mapear titulos de DOM si son limpios
-    dom_title_map = {}
+    # Mapear metadatos del DOM (titulo exacto, proyecto, edad, spinner, orden del sidebar)
+    dom_meta_map = {}
     for ch in dom_chats:
         cid = ch.get("id")
+        if not cid:
+            continue
         t = ch.get("title", "").strip()
         t_clean = clean_chat_title(t)
+        prev_meta = dom_meta_map.get(cid, {})
+        meta = dict(prev_meta)
         if t_clean and not t_clean.lower().startswith("chat actual") and not t_clean.lower().startswith("conversacion"):
-            dom_title_map[cid] = t_clean
+            meta["title"] = t_clean
+        if ch.get("project") and not meta.get("project"):
+            meta["project"] = ch.get("project")
+        if ch.get("age_label") and not meta.get("age_label"):
+            meta["age_label"] = ch.get("age_label")
+        meta["is_loading"] = bool(meta.get("is_loading") or ch.get("is_loading"))
+        if ch.get("sidebar_order") is not None:
+            old_ord = meta.get("sidebar_order")
+            if old_ord is None or int(ch["sidebar_order"]) < int(old_ord):
+                meta["sidebar_order"] = int(ch["sidebar_order"])
+        dom_meta_map[cid] = meta
 
     merged = []
     seen_ids = set()
 
-    # 1. Incluir chats de disco (con titulos enriquecidos del DOM si existen)
+    # 1. Incluir chats de disco (con metadatos exactos del DOM si existen)
     for c in disk_chats:
         cid = c["id"]
         if cid in seen_ids:
             continue
         seen_ids.add(cid)
-        if cid in dom_title_map:
-            c["title"] = dom_title_map[cid]
+        meta = dom_meta_map.get(cid, {})
+        if meta.get("title"):
+            c["title"] = meta["title"]
         c["active"] = (cid in active_ids) or (cid == current_id)
         c["pinned"] = (cid in known_pinned_ids) or bool(c.get("pinned"))
+        c["project"] = meta.get("project", "")
+        c["age_label"] = meta.get("age_label", "")
+        c["is_loading"] = bool(meta.get("is_loading", False))
+        c["sidebar_order"] = meta.get("sidebar_order")
         disk_mtime = float(c.get("mtime") or 0.0)
         used_ts = max(disk_mtime, float(last_used_map.get(cid) or 0.0))
         c["mtime"] = used_ts
@@ -1249,7 +1296,8 @@ def get_antigravity_chats():
         if not cid or cid in seen_ids:
             continue
         seen_ids.add(cid)
-        c_title = clean_chat_title(c.get("title") or f"Conversacion {cid[:8]}")
+        meta = dom_meta_map.get(cid, {})
+        c_title = meta.get("title") or clean_chat_title(c.get("title") or f"Conversacion {cid[:8]}")
         is_act = (cid in active_ids) or (cid == current_id)
         disk_mtime = _get_convo_disk_mtime(cid)
         used_ts = max(disk_mtime, float(last_used_map.get(cid) or 0.0))
@@ -1261,13 +1309,21 @@ def get_antigravity_chats():
             "mtime": used_ts,
             "last_used": used_ts,
             "pinned": (cid in known_pinned_ids) or bool(c.get("pinned")),
-            "active": is_act
+            "active": is_act,
+            "project": meta.get("project", ""),
+            "age_label": meta.get("age_label", ""),
+            "is_loading": bool(meta.get("is_loading", False)),
+            "sidebar_order": meta.get("sidebar_order")
         })
 
-    # Ordenar por prioridad: primero los chats pineados, luego por ultima modificacion / ultimo uso
+    # Ordenar respetando prioridad: pineados primero, luego orden exacto del sidebar si existe, y por ultimo uso
     merged.sort(
-        key=lambda x: (1 if x.get("pinned") else 0, float(x.get("last_used") or x.get("mtime") or 0.0)),
-        reverse=True,
+        key=lambda x: (
+            0 if x.get("pinned") else 1,
+            0 if x.get("sidebar_order") is not None else 1,
+            int(x["sidebar_order"]) if x.get("sidebar_order") is not None else 999999,
+            -float(x.get("last_used") or x.get("mtime") or 0.0),
+        )
     )
 
     local_name = format_friendly_pc_name(socket.gethostname())
@@ -1392,6 +1448,41 @@ def switch_antigravity_chat(target):
         return {"success": True, "id": target_id, "title": target_title or res.get("title")}
 
     return {"success": False, "error": res.get("error") if isinstance(res, dict) else "Error al cambiar chat"}
+
+
+def create_antigravity_new_chat():
+    """Crea una nueva conversacion en Antigravity haciendo click en new-conversation-button via CDP."""
+    js_click = r"""(() => {
+        const beforePath = window.location.pathname;
+        const btn = document.querySelector('[data-testid="new-conversation-button"], a[href="/"], button[aria-label*="New Conversation" i]');
+        if (!btn) return { ok: false, error: 'NO_NEW_CHAT_BTN' };
+        btn.click();
+        return { ok: true, before: beforePath };
+    })()"""
+    res = eval_in_antigravity(js_click)
+    if not isinstance(res, dict) or not res.get("ok"):
+        return {"success": False, "error": (res.get("error") if isinstance(res, dict) else "Sin conexion CDP con Antigravity")}
+    before = res.get("before", "")
+    for _ in range(10):
+        time.sleep(0.18)
+        cur = get_current_antigravity_convo_id()
+        if cur and f"/c/{cur}" != before:
+            return {"success": True, "id": cur, "title": "Nueva conversacion"}
+    cur = get_current_antigravity_convo_id() or ""
+    return {"success": True, "id": cur, "title": "Nueva conversacion"}
+
+
+async def handle_antigravity_new_chat(request):
+    try:
+        if is_remote_pc_active():
+            rem_ip = get_active_pc_ip()
+            rem_res = await asyncio.to_thread(remote_api_request, rem_ip, "/api/antigravity/new_chat", "POST", {})
+            if isinstance(rem_res, dict) and not rem_res.get("_proxy_error"):
+                return web.json_response(rem_res)
+        res = await asyncio.to_thread(create_antigravity_new_chat)
+        return web.json_response(res)
+    except Exception as e:
+        return web.json_response({"success": False, "error": str(e)}, status=500)
 
 
 import threading
@@ -2678,6 +2769,8 @@ async def handle_sync(request):
 
     active_id = await asyncio.to_thread(get_current_antigravity_convo_id, client_chat_id) or ""
     current_model = await asyncio.to_thread(get_current_antigravity_model) or ""
+    permissions_preset = await asyncio.to_thread(get_antigravity_permissions, False, client_chat_id or active_id)
+    antigravity_interactive = await asyncio.to_thread(get_antigravity_interactive_state, client_chat_id or active_id)
 
     # Detectar si el usuario en la PC cambio deliberadamente de chat en la ventana de Antigravity
     chat_changed = False
@@ -2730,7 +2823,9 @@ async def handle_sync(request):
             "mobile_voice_muted": get_mobile_voice_muted(),
             "tars_mode": get_tars_mode(),
             "local_mode": get_connection_mode(),
-            "active_pc": get_active_pc_info()
+            "active_pc": get_active_pc_info(),
+            "permissions_preset": permissions_preset,
+            "antigravity_interactive": antigravity_interactive
         })
 
     return web.json_response({
@@ -2745,7 +2840,9 @@ async def handle_sync(request):
         "mobile_voice_muted": get_mobile_voice_muted(),
         "tars_mode": get_tars_mode(),
         "local_mode": get_connection_mode(),
-        "active_pc": get_active_pc_info()
+        "active_pc": get_active_pc_info(),
+        "permissions_preset": permissions_preset,
+        "antigravity_interactive": antigravity_interactive
     })
 
 
@@ -2987,10 +3084,11 @@ PUSH_ENTREGADOS_PUENTE = {} # chat_id -> assistant_message_id ya notificado por 
 def get_cerebro():
     """Cerebro activo para los chats del celular: opencode o antigravity."""
     try:
+        # Cerebro por defecto: Antigravity 2.0. OpenCode solo si el usuario lo pide explicitamente.
         val = str((_read_tars_state() or {}).get("cerebro") or "").strip().lower()
     except Exception:
         val = ""
-    return val if val in ("opencode", "antigravity") else "opencode"
+    return val if val in ("opencode", "antigravity") else "antigravity"
 
 def set_cerebro(valor):
     """Guarda la eleccion de cerebro en tars_state.json."""
@@ -4124,10 +4222,9 @@ async def handle_get_chats(request):
         combined = list(local_chats)
         combined.extend(remote_chats_all)
 
-    # Chats con sesion de OpenCode: conviven en el selector y se marcan (M3).
-    # Solo de esta PC local; entre nodos (local_only) no se ofrecen, cada PC
-    # publica los suyos cuando su cerebro activo es OpenCode.
-    if mode != "local_only":
+    # Chats con sesion de OpenCode: solo se incluyen si el extra OpenCode esta activo o se solicita explicitamente.
+    include_opencode = request.query.get("include_opencode", "").strip() == "1"
+    if mode != "local_only" and (include_opencode or get_cerebro() == "opencode"):
         mapa_open = chats_opencode_mapeados()
         ultimo_chat_open = ""
         ultima_actualizacion = 0
@@ -4307,107 +4404,190 @@ async def handle_switch_chat(request):
         return web.json_response({"success": False, "error": str(e)}, status=500)
 
 def get_current_antigravity_model():
-    js = """(() => {
-        const btn = document.querySelector('button[aria-label^="Select model"]');
-        return btn ? btn.innerText.trim().replace(/\\s+/g, ' ') : '';
+    js = r"""(() => {
+        const btn = document.querySelector('[data-testid="model-selector-trigger"], button[aria-label^="Select model"]');
+        return btn ? btn.innerText.trim().replace(/\s+/g, ' ') : '';
     })()"""
     val = eval_in_antigravity(js)
     return val if isinstance(val, str) else ""
 
 def get_antigravity_models():
     current_model = get_current_antigravity_model()
-    eval_in_antigravity("""(() => {
+    eval_in_antigravity(r"""(() => {
         const items = document.querySelectorAll('[role="menuitem"]');
         if (!items.length) {
-            const btn = document.querySelector('button[aria-label^="Select model"]');
+            const btn = document.querySelector('[data-testid="model-selector-trigger"], button[aria-label^="Select model"]');
             if (btn) btn.click();
         }
     })()""")
+    time.sleep(0.3)
+
+    # Abrir brevemente el submenu de Orchestrator para leer sus submodelos
+    eval_in_antigravity(r"""(() => {
+        const orch = document.querySelector('[data-testid="model-selector-orchestrator"]');
+        if (orch) {
+            orch.focus();
+            orch.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowRight', code: 'ArrowRight', bubbles: true}));
+        }
+    })()""")
     time.sleep(0.28)
-    js_read = """(() => {
-        const btn = document.querySelector('button[aria-label^="Select model"]');
-        const curr = btn ? btn.innerText.trim().replace(/\\s+/g, ' ') : '';
-        const items = Array.from(document.querySelectorAll('[role="menuitem"]'));
+
+    js_read = r"""(() => {
+        const btn = document.querySelector('[data-testid="model-selector-trigger"], button[aria-label^="Select model"]');
+        const curr = btn ? btn.innerText.trim().replace(/\s+/g, ' ') : '';
         const models = [];
-        for (const el of items) {
-            const rawLines = (el.innerText || '').split('\\n').map(s => s.trim()).filter(Boolean);
-            if (!rawLines.length || rawLines[0] === 'View Usage') continue;
+        const seenNames = new Set();
+
+        const effortRows = Array.from(document.querySelectorAll('[data-testid="model-selector-effort-group-row"], [role="menuitem"]'));
+        for (const el of effortRows) {
+            const tid = el.getAttribute('data-testid') || '';
+            if (tid === 'model-selector-view-usage' || tid === 'model-selector-plan-footer' || tid === 'orchestrator-picker-row' || tid === 'model-selector-orchestrator') {
+                continue;
+            }
+            const rawLines = (el.innerText || '').split('\n').map(s => s.trim()).filter(Boolean);
+            if (!rawLines.length || rawLines[0] === 'View Usage' || rawLines[0].startsWith('Google AI')) continue;
             const baseEl = el.querySelector('[data-model-base]');
             const name = baseEl ? baseEl.getAttribute('data-model-base') : rawLines[0];
+            if (!name || seenNames.has(name)) continue;
+            seenNames.add(name);
             const hasEffort = Boolean(baseEl) || el.getAttribute('aria-haspopup') === 'menu';
             const effort = (hasEffort && rawLines.length > 1 && ['Low', 'Medium', 'High'].includes(rawLines[1])) ? rawLines[1] : '';
-            const badge = rawLines.find(x => x === 'Leaving Soon' || x === 'Notice') || '';
-            const active = curr.toLowerCase().startsWith(name.toLowerCase());
+            const badge = rawLines.find(x => x === 'New' || x === 'Leaving Soon' || x === 'Notice') || '';
+            const active = !curr.toLowerCase().startsWith('orchestrator') && curr.toLowerCase().startsWith(name.toLowerCase());
             models.push({
                 name: name,
                 effort: effort,
                 has_effort: hasEffort,
                 badge: badge,
-                active: active
+                active: active,
+                is_orchestrator: false
             });
         }
-        if (btn && items.length) btn.click();
+
+        const orchRow = document.querySelector('[data-testid="model-selector-orchestrator"]');
+        if (orchRow) {
+            const orchLines = (orchRow.innerText || '').split('\n').map(s => s.trim()).filter(Boolean);
+            const subRows = Array.from(document.querySelectorAll('[data-testid="orchestrator-picker-row"]'));
+            const subModels = [];
+            const subSeen = new Set();
+            for (const sub of subRows) {
+                const sl = (sub.innerText || '').split('\n').map(s => s.trim()).filter(Boolean);
+                if (!sl.length) continue;
+                const sLabel = sl.join(' ');
+                if (subSeen.has(sLabel)) continue;
+                subSeen.add(sLabel);
+                subModels.push({
+                    name: sl[0],
+                    effort: sl[1] || '',
+                    label: sLabel,
+                    active: curr.toLowerCase().startsWith('orchestrator') && curr.toLowerCase().includes(sLabel.toLowerCase())
+                });
+            }
+            const orchActive = curr.toLowerCase().startsWith('orchestrator');
+            const orchBadge = orchLines.find(x => x === 'New' || x === 'Leaving Soon') || '';
+            models.push({
+                name: 'Orchestrator',
+                effort: orchLines[1] || '',
+                has_effort: false,
+                badge: orchBadge,
+                active: orchActive,
+                is_orchestrator: true,
+                sub_models: subModels
+            });
+        }
+
+        document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', code: 'Escape', bubbles: true}));
+        document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', code: 'Escape', bubbles: true}));
+        if (btn && btn.getAttribute('aria-expanded') === 'true') btn.click();
         return { current_model: curr, models: models };
     })()"""
     res = eval_in_antigravity(js_read)
     if isinstance(res, dict) and res.get("models"):
         return res
-    # Fallback list if menu couldn't open momentarily
     default_models = [
-        {"name": "Gemini 3.8 Flash", "effort": "High", "has_effort": True, "badge": "", "active": "3.8" in current_model},
-        {"name": "Gemini 3.7 Flash", "effort": "Medium", "has_effort": True, "badge": "Leaving Soon", "active": "3.7" in current_model},
-        {"name": "Gemini 3.6 Flash", "effort": "Medium", "has_effort": True, "badge": "Leaving Soon", "active": "3.6" in current_model},
-        {"name": "Gemini 3.1 Pro", "effort": "Low", "has_effort": True, "badge": "Leaving Soon", "active": "3.1 Pro" in current_model},
-        {"name": "Claude Sonnet 4.6 (Thinking)", "effort": "", "has_effort": False, "badge": "", "active": "Sonnet" in current_model},
-        {"name": "Claude Opus 4.6 (Thinking)", "effort": "", "has_effort": False, "badge": "", "active": "Opus" in current_model},
-        {"name": "GPT-OSS 120B (Medium)", "effort": "", "has_effort": False, "badge": "", "active": "GPT-OSS" in current_model},
+        {"name": "Gemini 4 Neon", "effort": "Medium", "has_effort": True, "badge": "New", "active": "Neon" in current_model and "Orchestrator" not in current_model, "is_orchestrator": False},
+        {"name": "Gemini 4 Carbon", "effort": "Medium", "has_effort": True, "badge": "", "active": "Carbon" in current_model and "Orchestrator" not in current_model, "is_orchestrator": False},
+        {"name": "Gemini 4 Hydrogen", "effort": "Medium", "has_effort": True, "badge": "", "active": "Hydrogen" in current_model and "Orchestrator" not in current_model, "is_orchestrator": False},
+        {"name": "Orchestrator", "effort": "Gemini 4 Neon High", "has_effort": False, "badge": "New", "active": "Orchestrator" in current_model, "is_orchestrator": True, "sub_models": [
+            {"name": "Gemini 4 Neon", "effort": "High", "label": "Gemini 4 Neon High", "active": "Orchestrator Gemini 4 Neon High" in current_model},
+            {"name": "Gemini 4 Carbon", "effort": "Medium", "label": "Gemini 4 Carbon Medium", "active": "Orchestrator Gemini 4 Carbon Medium" in current_model},
+            {"name": "Claude Opus 5.5", "effort": "Medium", "label": "Claude Opus 5.5 Medium", "active": "Orchestrator Claude Opus 5.5 Medium" in current_model},
+        ]},
+        {"name": "Claude Opus 5.5", "effort": "Medium", "has_effort": True, "badge": "", "active": "Opus" in current_model and "Orchestrator" not in current_model, "is_orchestrator": False},
+        {"name": "Claude Sonnet 5.5", "effort": "Medium", "has_effort": True, "badge": "", "active": "Sonnet" in current_model and "Orchestrator" not in current_model, "is_orchestrator": False},
     ]
     return {"current_model": current_model, "models": default_models}
 
-def switch_antigravity_model(model_name, effort=None):
+def switch_antigravity_model(model_name, effort=None, is_orchestrator=False):
     if not model_name:
         return {"success": False, "error": "Nombre de modelo vacio"}
 
-    print(f"[TARS Web] Cambiando modelo -> '{model_name}' effort={effort}")
+    print(f"[TARS Web] Cambiando modelo -> '{model_name}' effort={effort} orch={is_orchestrator}")
 
     target_json = json.dumps(model_name.strip())
     effort_json = json.dumps((effort or "").strip())
 
-    # Paso 1: Cerrar menú si estuviera abierto
-    eval_in_antigravity("""(() => {
-        const menu = document.querySelector('[role="menu"]');
-        if (menu) {
-            const btn = document.querySelector('button[aria-label^="Select model"]');
-            if (btn) btn.click();
-        }
+    # Paso 1: Cerrar menu si estuviera abierto
+    eval_in_antigravity(r"""(() => {
+        document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', code: 'Escape', bubbles: true}));
+        const btn = document.querySelector('[data-testid="model-selector-trigger"], button[aria-label^="Select model"]');
+        if (btn && btn.getAttribute('aria-expanded') === 'true') btn.click();
     })()""")
     time.sleep(0.15)
 
-    # Paso 2: Abrir el menú
-    open_res = eval_in_antigravity("""(() => {
-        const btn = document.querySelector('button[aria-label^="Select model"]');
+    # Paso 2: Abrir el menu
+    open_res = eval_in_antigravity(r"""(() => {
+        const btn = document.querySelector('[data-testid="model-selector-trigger"], button[aria-label^="Select model"]');
         if (!btn) return 'NO_BTN';
         btn.click();
         return 'opened';
     })()""")
-    print(f"[TARS Web] Menú abierto: {open_res}")
-    time.sleep(0.4)
+    time.sleep(0.35)
+    if open_res != "opened":
+        return {"success": False, "error": "No se encontro el selector de modelos en Antigravity"}
 
-    if effort:
-        # Paso 3a: ArrowRight en el item principal para abrir submenu de effort
+    if is_orchestrator or model_name.strip().lower().startswith("orchestrator"):
+        eval_in_antigravity(r"""(() => {
+            const orch = document.querySelector('[data-testid="model-selector-orchestrator"]');
+            if (orch) {
+                orch.focus();
+                orch.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowRight', code: 'ArrowRight', bubbles: true}));
+            }
+        })()""")
+        time.sleep(0.32)
+        sub_target = (effort or model_name.replace("Orchestrator", "")).strip()
+        sub_json = json.dumps(sub_target.lower())
+        click_res = eval_in_antigravity(f"""(() => {{
+            const want = {sub_json};
+            const rows = Array.from(document.querySelectorAll('[data-testid="orchestrator-picker-row"]'));
+            let picked = null;
+            if (want) {{
+                picked = rows.find(r => (r.innerText || '').replace(/\\s+/g, ' ').toLowerCase().includes(want));
+            }}
+            if (!picked) picked = rows[0];
+            if (picked) {{
+                picked.click();
+                return 'clicked_orch: ' + (picked.innerText || '').replace(/\\s+/g, ' ').trim();
+            }}
+            document.dispatchEvent(new KeyboardEvent('keydown', {{key: 'Escape', code: 'Escape', bubbles: true}}));
+            return 'ORCH_ROW_NOT_FOUND';
+        }})()""")
+        print(f"[TARS Web] Click Orchestrator: {click_res}")
+    elif effort:
         focus_res = eval_in_antigravity(f"""(() => {{
             const target = {target_json}.toLowerCase();
-            const items = Array.from(document.querySelectorAll('[role="menuitem"]'));
-            const item = items.find(el => (el.innerText || '').toLowerCase().includes(target));
-            if (!item) return 'ITEM_NOT_FOUND: ' + target + ' in ' + items.length + ' items';
+            const items = Array.from(document.querySelectorAll('[data-testid="model-selector-effort-group-row"], [role="menuitem"]'));
+            const item = items.find(el => {{
+                if (el.getAttribute('data-testid') === 'model-selector-orchestrator') return false;
+                const base = (el.querySelector('[data-model-base]')?.getAttribute('data-model-base') || '').toLowerCase();
+                return (base && base === target) || (el.innerText || '').toLowerCase().includes(target);
+            }});
+            if (!item) return 'ITEM_NOT_FOUND: ' + target;
             item.focus();
             item.dispatchEvent(new KeyboardEvent('keydown', {{key: 'ArrowRight', code: 'ArrowRight', bubbles: true}}));
             return 'arrow_sent: ' + (item.innerText || '').trim().slice(0, 30);
         }})()""")
-        print(f"[TARS Web] Arrow submenu: {focus_res}")
-        time.sleep(0.35)
-
-        # Paso 4a: Click en el subitem de effort
+        time.sleep(0.32)
         click_res = eval_in_antigravity(f"""(() => {{
             const eff = {effort_json}.toLowerCase();
             const items = Array.from(document.querySelectorAll('[role="menuitem"], [role="menuitemradio"]'));
@@ -4416,24 +4596,36 @@ def switch_antigravity_model(model_name, effort=None):
             const target = {target_json}.toLowerCase();
             const mainItem = items.find(el => (el.innerText || '').toLowerCase().includes(target));
             if (mainItem) {{ mainItem.click(); return 'clicked_main_fallback'; }}
-            return 'NOTHING_FOUND among ' + items.length + ' items';
+            document.dispatchEvent(new KeyboardEvent('keydown', {{key: 'Escape', code: 'Escape', bubbles: true}}));
+            return 'NOTHING_FOUND';
         }})()""")
-        print(f"[TARS Web] Click effort: {click_res}")
+        print(f"[TARS Web] Click effort: {focus_res} -> {click_res}")
     else:
-        # Paso 3b: Click directo en el item de modelo
         click_res = eval_in_antigravity(f"""(() => {{
             const target = {target_json}.toLowerCase();
-            const items = Array.from(document.querySelectorAll('[role="menuitem"]'));
-            const item = items.find(el => (el.innerText || '').toLowerCase().includes(target));
-            if (!item) return 'ITEM_NOT_FOUND: ' + target + ' in ' + items.length + ' items';
+            const items = Array.from(document.querySelectorAll('[data-testid="model-selector-effort-group-row"], [role="menuitem"]'));
+            const item = items.find(el => {{
+                const base = (el.querySelector('[data-model-base]')?.getAttribute('data-model-base') || '').toLowerCase();
+                return (base && base === target) || (el.innerText || '').toLowerCase().includes(target);
+            }});
+            if (!item) {{
+                document.dispatchEvent(new KeyboardEvent('keydown', {{key: 'Escape', code: 'Escape', bubbles: true}}));
+                return 'ITEM_NOT_FOUND';
+            }}
             item.click();
             return 'clicked: ' + (item.innerText || '').trim().slice(0, 30);
         }})()""")
         print(f"[TARS Web] Click modelo: {click_res}")
 
-    time.sleep(0.35)
+    time.sleep(0.32)
+    # Garantizar que ningun menu quede abierto
+    eval_in_antigravity(r"""(() => {
+        const btn = document.querySelector('[data-testid="model-selector-trigger"], button[aria-label^="Select model"]');
+        if (btn && btn.getAttribute('aria-expanded') === 'true') {
+            document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', code: 'Escape', bubbles: true}));
+        }
+    })()""")
 
-    # Paso 5: Confirmar modelo actual
     new_model = get_current_antigravity_model()
     print(f"[TARS Web] Modelo resultante: '{new_model}'")
     return {"success": True, "current_model": new_model or model_name}
@@ -4485,8 +4677,405 @@ async def handle_switch_model(request):
             return web.json_response(res)
         model_name = data.get("model") or data.get("name") or ""
         effort = data.get("effort") or None
-        res = await asyncio.to_thread(switch_antigravity_model, model_name, effort)
+        is_orchestrator = bool(data.get("is_orchestrator", False))
+        res = await asyncio.to_thread(switch_antigravity_model, model_name, effort, is_orchestrator)
         return web.json_response(res)
+    except Exception as e:
+        return web.json_response({"success": False, "error": str(e)}, status=500)
+
+
+# --- Antigravity 2.0: Permisos (Turbo), Tarjetas Interactivas (ask_question/aprobaciones) y Slash ---
+
+def get_antigravity_permissions(open_menu=False, target_chat_id=None):
+    """Lee el preset actual de permisos de Antigravity (ej. Turbo) y opcionalmente sus opciones."""
+    ws_url = _find_antigravity_voice_ws_url(target_chat_id=target_chat_id)
+    js_status = r"""(() => {
+        const trig = document.querySelector('[data-testid="permissions-selector-trigger"]');
+        if (!trig) return { ok: false };
+        const locked = trig.disabled || trig.getAttribute('aria-disabled') === 'true';
+        return {
+            ok: true,
+            current: (trig.innerText || '').replace(/\s+/g, ' ').trim(),
+            aria_label: trig.getAttribute('aria-label') || '',
+            locked: Boolean(locked)
+        };
+    })()"""
+    st = eval_in_antigravity(js_status, ws_url=ws_url)
+    if not isinstance(st, dict) or not st.get("ok"):
+        return {"ok": False, "current": "", "locked": False, "options": []}
+
+    options = []
+    if open_menu and not st.get("locked"):
+        eval_in_antigravity(r"""(() => {
+            const trig = document.querySelector('[data-testid="permissions-selector-trigger"]');
+            if (trig && trig.getAttribute('aria-expanded') !== 'true') trig.click();
+        })()""", ws_url=ws_url)
+        time.sleep(0.25)
+        js_opts = r"""(() => {
+            const menu = document.querySelector('[data-testid="permissions-menu"]');
+            const els = Array.from((menu || document).querySelectorAll('[data-testid^="permissions-preset-option-"]'));
+            const out = els.map(el => {
+                const tid = el.getAttribute('data-testid') || '';
+                const lines = (el.innerText || '').split('\n').map(s => s.trim()).filter(Boolean);
+                return {
+                    id: tid.replace('permissions-preset-option-', ''),
+                    testid: tid,
+                    label: lines[0] || tid,
+                    description: lines.slice(1).join(' '),
+                    selected: el.getAttribute('aria-selected') === 'true' || el.getAttribute('data-selected') === 'true' || el.getAttribute('aria-checked') === 'true',
+                    disabled: Boolean(el.disabled || el.getAttribute('aria-disabled') === 'true')
+                };
+            });
+            document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', code: 'Escape', bubbles: true}));
+            return out;
+        })()"""
+        opts_res = eval_in_antigravity(js_opts, ws_url=ws_url)
+        if isinstance(opts_res, list):
+            options = opts_res
+
+    return {
+        "ok": True,
+        "current": st.get("current", ""),
+        "aria_label": st.get("aria_label", ""),
+        "locked": bool(st.get("locked", False)),
+        "options": options,
+    }
+
+
+def set_antigravity_permission_preset(preset_id_or_label, target_chat_id=None):
+    """Cambia el preset de permisos de Antigravity (ej. Turbo) via CDP."""
+    st = get_antigravity_permissions(open_menu=False, target_chat_id=target_chat_id)
+    if not st.get("ok"):
+        return {"success": False, "error": "Selector de permisos no disponible en Antigravity"}
+    if st.get("locked"):
+        return {"success": False, "locked": True, "current": st.get("current", ""), "error": "No se puede cambiar el modo mientras el agente esta ejecutando"}
+
+    ws_url = _find_antigravity_voice_ws_url(target_chat_id=target_chat_id)
+    eval_in_antigravity(r"""(() => {
+        const trig = document.querySelector('[data-testid="permissions-selector-trigger"]');
+        if (trig && trig.getAttribute('aria-expanded') !== 'true') trig.click();
+    })()""", ws_url=ws_url)
+    time.sleep(0.25)
+
+    want_json = json.dumps(str(preset_id_or_label or "").strip().lower())
+    js_pick = f"""(() => {{
+        const want = {want_json};
+        const els = Array.from(document.querySelectorAll('[data-testid^="permissions-preset-option-"]'));
+        const target = els.find(el => {{
+            const tid = (el.getAttribute('data-testid') || '').toLowerCase();
+            const txt = (el.innerText || '').toLowerCase();
+            return tid === 'permissions-preset-option-' + want || tid.endsWith(want) || txt.includes(want);
+        }});
+        if (!target) {{
+            document.dispatchEvent(new KeyboardEvent('keydown', {{key: 'Escape', code: 'Escape', bubbles: true}}));
+            return 'NOT_FOUND';
+        }}
+        if (target.disabled || target.getAttribute('aria-disabled') === 'true') {{
+            document.dispatchEvent(new KeyboardEvent('keydown', {{key: 'Escape', code: 'Escape', bubbles: true}}));
+            return 'DISABLED';
+        }}
+        target.click();
+        return 'CLICKED';
+    }})()"""
+    res = eval_in_antigravity(js_pick, ws_url=ws_url)
+    time.sleep(0.25)
+    after = get_antigravity_permissions(open_menu=False, target_chat_id=target_chat_id)
+    if res != "CLICKED":
+        return {"success": False, "current": after.get("current", ""), "error": f"No se pudo cambiar preset ({res})"}
+    return {"success": True, "current": after.get("current", ""), "locked": after.get("locked", False)}
+
+
+def get_antigravity_interactive_state(target_chat_id=None):
+    """Detecta preguntas interactivas (ask_question), permisos inline o botones Proceed de Antigravity."""
+    ws_url = _find_antigravity_voice_ws_url(target_chat_id=target_chat_id)
+    js_probe = r"""(() => {
+        const isVisible = (el) => {
+            if (!el) return false;
+            const r = el.getBoundingClientRect();
+            return r.width > 0 && r.height > 0;
+        };
+
+        // 1. Pregunta interactiva ask_question
+        const qOpts = Array.from(document.querySelectorAll('[data-testid="ask-question-option"]')).filter(isVisible);
+        const qHdr = document.querySelector('[data-testid="ask-question-header-text"]');
+        if (qOpts.length > 0 || (qHdr && isVisible(qHdr))) {
+            const prog = document.querySelector('[data-testid="ask-question-progress"]');
+            const writein = document.querySelector('[data-testid="ask-question-writein"]');
+            const dismissBtn = document.querySelector('[data-testid="ask-question-dismiss-button"]');
+            const multiSelect = qOpts.some(o => Boolean(o.querySelector('input[type="checkbox"]')));
+            const cardRoot = (qHdr || qOpts[0]).closest('div[class*="rounded"], form, section') || document.body;
+            const submitBtn = Array.from(cardRoot.querySelectorAll('button')).find(b => {
+                if (!isVisible(b) || b.disabled) return false;
+                const tid = b.getAttribute('data-testid') || '';
+                if (tid.includes('dismiss') || tid.includes('collapse')) return false;
+                const txt = (b.innerText || '').trim().toLowerCase();
+                return ['submit', 'next', 'enviar', 'siguiente', 'confirm', 'continue'].some(k => txt.includes(k));
+            });
+            return {
+                type: 'ask_question',
+                question: qHdr ? (qHdr.innerText || '').trim() : 'Pregunta de Antigravity',
+                progress: prog ? (prog.innerText || '').trim() : '',
+                multi_select: multiSelect,
+                has_writein: Boolean(writein && isVisible(writein)),
+                has_dismiss: Boolean(dismissBtn && isVisible(dismissBtn)),
+                submit_label: submitBtn ? (submitBtn.innerText || '').trim() : '',
+                options: qOpts.map((o, idx) => {
+                    const inp = o.querySelector('input');
+                    const txtEl = o.querySelector('[data-testid="ask-question-option-text"]');
+                    return {
+                        id: o.getAttribute('data-option-id') || (inp ? inp.value : String(idx)),
+                        text: ((txtEl ? txtEl.innerText : o.innerText) || '').replace(/\s+/g, ' ').trim(),
+                        checked: Boolean(inp && inp.checked)
+                    };
+                })
+            };
+        }
+
+        // 2. Tarjeta de permiso inline o aprobacion de subagente
+        const permCard = document.querySelector('[data-testid="inline-permission-card"]');
+        if (permCard && isVisible(permCard)) {
+            const badge = permCard.querySelector('[data-testid="inline-permission-badge"]');
+            const titleEl = permCard.querySelector('[data-testid="permission-title"], h3, h4');
+            const cmdEl = permCard.querySelector('[data-testid="permission-trigger-command"], pre');
+            const btns = Array.from(permCard.querySelectorAll('button')).filter(b => isVisible(b) && !b.disabled);
+            return {
+                type: 'permission_card',
+                badge: badge ? (badge.innerText || '').trim() : 'Permiso requerido',
+                title: titleEl ? (titleEl.innerText || '').trim() : 'Autorizar accion en Antigravity',
+                command: cmdEl ? (cmdEl.innerText || '').trim().slice(0, 600) : '',
+                actions: btns.map((b, idx) => ({
+                    index: idx,
+                    label: (b.innerText || b.getAttribute('aria-label') || 'Accion').trim(),
+                    testid: b.getAttribute('data-testid') || ''
+                }))
+            };
+        }
+
+        const subApprove = document.querySelector('[data-testid="subagent-approve"]');
+        const subDeny = document.querySelector('[data-testid="subagent-deny"]');
+        if ((subApprove && isVisible(subApprove)) || (subDeny && isVisible(subDeny))) {
+            const actions = [];
+            if (subApprove && isVisible(subApprove)) actions.push({ index: 0, label: (subApprove.innerText || 'Aprobar').trim(), testid: 'subagent-approve' });
+            if (subDeny && isVisible(subDeny)) actions.push({ index: 1, label: (subDeny.innerText || 'Denegar').trim(), testid: 'subagent-deny' });
+            return {
+                type: 'permission_card',
+                badge: 'Subagente',
+                title: 'Aprobacion de subagente pendiente',
+                command: '',
+                actions: actions
+            };
+        }
+
+        // 3. Boton Proceed / Approve en artefactos o planes
+        const proceedBtn = Array.from(document.querySelectorAll('button')).find(b => {
+            if (!isVisible(b) || b.disabled) return false;
+            const txt = (b.innerText || '').trim();
+            return txt === 'Proceed' || txt === 'Approve Plan';
+        });
+        if (proceedBtn) {
+            return {
+                type: 'plan_proceed',
+                badge: 'Plan listo',
+                title: 'Plan esperando aprobacion para ejecutar',
+                command: '',
+                actions: [{ index: 0, label: (proceedBtn.innerText || 'Proceed').trim(), testid: proceedBtn.getAttribute('data-testid') || '' }]
+            };
+        }
+
+        return null;
+    })()"""
+    res = eval_in_antigravity(js_probe, ws_url=ws_url)
+    return res if isinstance(res, dict) and res.get("type") else None
+
+
+def reply_antigravity_interactive(payload, target_chat_id=None):
+    """Responde una pregunta ask_question, tarjeta de permiso o plan Proceed en Antigravity via CDP."""
+    if not isinstance(payload, dict):
+        return {"success": False, "error": "Payload invalido"}
+    ws_url = _find_antigravity_voice_ws_url(target_chat_id=target_chat_id)
+    itype = str(payload.get("type") or "").strip()
+
+    if itype == "ask_question":
+        action = str(payload.get("action") or "").strip()
+        if action == "dismiss":
+            r = eval_in_antigravity(r"""(() => {
+                const btn = document.querySelector('[data-testid="ask-question-dismiss-button"]');
+                if (!btn) return 'NO_DISMISS_BTN';
+                btn.click();
+                return 'DISMISSED';
+            })()""", ws_url=ws_url)
+            return {"success": r == "DISMISSED", "result": r}
+
+        writein_text = str(payload.get("writein_text") or "").strip()
+        if writein_text:
+            txt_json = json.dumps(writein_text)
+            r = eval_in_antigravity(f"""(() => {{
+                const inp = document.querySelector('[data-testid="ask-question-writein"]');
+                if (!inp) return 'NO_WRITEIN';
+                inp.focus();
+                const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set
+                    || Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')?.set;
+                if (setter) setter.call(inp, {txt_json});
+                else inp.value = {txt_json};
+                inp.dispatchEvent(new Event('input', {{ bubbles: true }}));
+                inp.dispatchEvent(new Event('change', {{ bubbles: true }}));
+                inp.dispatchEvent(new KeyboardEvent('keydown', {{ key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }}));
+                return 'SUBMITTED_WRITEIN';
+            }})()""", ws_url=ws_url)
+            return {"success": r == "SUBMITTED_WRITEIN", "result": r}
+
+        option_ids = payload.get("option_ids")
+        if not isinstance(option_ids, list):
+            single_id = payload.get("option_id")
+            option_ids = [str(single_id)] if single_id is not None else []
+        opts_json = json.dumps([str(x) for x in option_ids if x is not None])
+        r = eval_in_antigravity(f"""(() => {{
+            const wanted = {opts_json};
+            if (!wanted.length) return 'NO_OPTIONS';
+            const allOpts = Array.from(document.querySelectorAll('[data-testid="ask-question-option"]'));
+            let clicked = 0;
+            for (const id of wanted) {{
+                const opt = allOpts.find(o => o.getAttribute('data-option-id') === id || o.querySelector('input')?.value === id);
+                if (opt) {{
+                    const inp = opt.querySelector('input');
+                    if (inp) inp.click();
+                    else opt.click();
+                    clicked += 1;
+                }}
+            }}
+            if (!clicked) return 'OPTION_NOT_FOUND';
+            const cardRoot = allOpts[0].closest('div[class*="rounded"], form, section') || document.body;
+            setTimeout(() => {{
+                const submitBtn = Array.from(cardRoot.querySelectorAll('button')).find(b => {{
+                    if (b.disabled) return false;
+                    const tid = b.getAttribute('data-testid') || '';
+                    if (tid.includes('dismiss') || tid.includes('collapse')) return false;
+                    const txt = (b.innerText || '').trim().toLowerCase();
+                    return ['submit', 'next', 'enviar', 'siguiente', 'confirm', 'continue'].some(k => txt.includes(k));
+                }});
+                if (submitBtn) submitBtn.click();
+            }}, 120);
+            return 'CLICKED_' + clicked;
+        }})()""", ws_url=ws_url)
+        return {"success": isinstance(r, str) and r.startswith("CLICKED_"), "result": r}
+
+    # permission_card o plan_proceed
+    btn_tid = str(payload.get("testid") or "").strip()
+    btn_label = str(payload.get("label") or "").strip()
+    action_idx = payload.get("action_index")
+    tid_json = json.dumps(btn_tid)
+    lbl_json = json.dumps(btn_label.lower())
+    idx_val = int(action_idx) if action_idx is not None else -1
+
+    r = eval_in_antigravity(f"""(() => {{
+        const tid = {tid_json};
+        const lbl = {lbl_json};
+        const idx = {idx_val};
+        if (tid) {{
+            const byTid = document.querySelector('[data-testid="' + tid.replace(/"/g, '') + '"]');
+            if (byTid && !byTid.disabled) {{ byTid.click(); return 'CLICKED_TID'; }}
+        }}
+        const permCard = document.querySelector('[data-testid="inline-permission-card"]');
+        if (permCard) {{
+            const btns = Array.from(permCard.querySelectorAll('button')).filter(b => {{
+                const rc = b.getBoundingClientRect();
+                return rc.width > 0 && rc.height > 0 && !b.disabled;
+            }});
+            if (idx >= 0 && idx < btns.length) {{ btns[idx].click(); return 'CLICKED_IDX'; }}
+            if (lbl) {{
+                const byLbl = btns.find(b => (b.innerText || b.getAttribute('aria-label') || '').trim().toLowerCase() === lbl);
+                if (byLbl) {{ byLbl.click(); return 'CLICKED_LBL'; }}
+            }}
+        }}
+        if (lbl) {{
+            const proceedBtn = Array.from(document.querySelectorAll('button')).find(b => {{
+                const rc = b.getBoundingClientRect();
+                return rc.width > 0 && rc.height > 0 && !b.disabled && (b.innerText || '').trim().toLowerCase() === lbl;
+            }});
+            if (proceedBtn) {{ proceedBtn.click(); return 'CLICKED_PROCEED'; }}
+        }}
+        return 'BTN_NOT_FOUND';
+    }})()""", ws_url=ws_url)
+    return {"success": isinstance(r, str) and r.startswith("CLICKED_"), "result": r}
+
+
+async def handle_get_antigravity_permissions(request):
+    try:
+        open_menu = request.query.get("options", "").strip() == "1"
+        chat_id = request.query.get("chat_id", "").strip() or None
+        if is_remote_pc_active():
+            rem_ip = get_active_pc_ip()
+            qs = "/api/antigravity/permissions" + ("?options=1" if open_menu else "")
+            rem_res = await asyncio.to_thread(remote_api_request, rem_ip, qs, "GET")
+            if isinstance(rem_res, dict) and not rem_res.get("_proxy_error"):
+                return web.json_response(rem_res)
+        res = await asyncio.to_thread(get_antigravity_permissions, open_menu, chat_id)
+        return web.json_response(res)
+    except Exception as e:
+        return web.json_response({"ok": False, "error": str(e)}, status=500)
+
+
+async def handle_set_antigravity_permissions(request):
+    try:
+        body = await request.json()
+        preset = str((body or {}).get("preset") or (body or {}).get("id") or "").strip()
+        chat_id = str((body or {}).get("chat_id") or "").strip() or None
+        if is_remote_pc_active():
+            rem_ip = get_active_pc_ip()
+            rem_res = await asyncio.to_thread(remote_api_request, rem_ip, "/api/antigravity/permissions", "POST", body)
+            if isinstance(rem_res, dict) and not rem_res.get("_proxy_error"):
+                return web.json_response(rem_res)
+        res = await asyncio.to_thread(set_antigravity_permission_preset, preset, chat_id)
+        return web.json_response(res)
+    except Exception as e:
+        return web.json_response({"success": False, "error": str(e)}, status=500)
+
+
+async def handle_get_antigravity_interactive(request):
+    try:
+        chat_id = request.query.get("chat_id", "").strip() or None
+        if is_remote_pc_active():
+            rem_ip = get_active_pc_ip()
+            rem_res = await asyncio.to_thread(remote_api_request, rem_ip, "/api/antigravity/interactive", "GET")
+            if isinstance(rem_res, dict) and not rem_res.get("_proxy_error"):
+                return web.json_response(rem_res)
+        state = await asyncio.to_thread(get_antigravity_interactive_state, chat_id)
+        return web.json_response({"ok": True, "interactive": state})
+    except Exception as e:
+        return web.json_response({"ok": False, "interactive": None, "error": str(e)}, status=500)
+
+
+async def handle_reply_antigravity_interactive(request):
+    try:
+        body = await request.json()
+        chat_id = str((body or {}).get("chat_id") or "").strip() or None
+        if is_remote_pc_active():
+            rem_ip = get_active_pc_ip()
+            rem_res = await asyncio.to_thread(remote_api_request, rem_ip, "/api/antigravity/interactive/reply", "POST", body)
+            if isinstance(rem_res, dict) and not rem_res.get("_proxy_error"):
+                return web.json_response(rem_res)
+        res = await asyncio.to_thread(reply_antigravity_interactive, body, chat_id)
+        return web.json_response(res)
+    except Exception as e:
+        return web.json_response({"success": False, "error": str(e)}, status=500)
+
+
+async def handle_antigravity_slash(request):
+    try:
+        body = await request.json()
+        cmd = str((body or {}).get("command") or "").strip()
+        args_txt = str((body or {}).get("args") or "").strip()
+        chat_id = str((body or {}).get("chat_id") or "").strip() or None
+        if not re.match(r"^/[a-zA-Z0-9_-]{1,32}$", cmd):
+            return web.json_response({"success": False, "error": "Comando slash invalido"}, status=400)
+        full_prompt = f"{cmd} {args_txt}".strip() if args_txt else cmd
+        if is_remote_pc_active():
+            rem_ip = get_active_pc_ip()
+            rem_res = await asyncio.to_thread(remote_api_request, rem_ip, "/api/antigravity/slash", "POST", body)
+            if isinstance(rem_res, dict) and not rem_res.get("_proxy_error"):
+                return web.json_response(rem_res)
+        ok = await asyncio.to_thread(send_to_antigravity_ide, full_prompt, chat_id)
+        return web.json_response({"success": bool(ok), "command": full_prompt})
     except Exception as e:
         return web.json_response({"success": False, "error": str(e)}, status=500)
 
@@ -4756,7 +5345,7 @@ def _find_antigravity_voice_ws_url(target_chat_id=None):
     targets = get_all_devtools_page_targets()
     fallback_url = None
     js_probe = """(() => {
-        const active = Boolean(document.querySelector('[data-testid="voice-call-controls"], [data-testid="voice-call-end"], button[aria-label="End Voice mode"]'));
+        const active = Boolean(document.querySelector('[data-testid="voice-call-controls"], [data-testid="voice-dock"], [data-testid="voice-call-end"], [data-testid="voice-end-button"], [data-testid="voice-dock-end"], button[aria-label="End Voice mode"]'));
         const startBtn = document.querySelector('[data-testid="voice-start-button"], button[aria-label="Start Voice mode"]');
         return { active: active, can_start: Boolean(startBtn && !startBtn.disabled), has_start: Boolean(startBtn) };
     })()"""
@@ -4787,13 +5376,14 @@ def _find_antigravity_voice_ws_url(target_chat_id=None):
 def antigravity_voice_call_status(target_chat_id=None):
     """Consulta via CDP el estado actual de Voice Mode en Antigravity."""
     js = """(() => {
-        const controls = document.querySelector('[data-testid="voice-call-controls"]');
-        const endBtn = document.querySelector('[data-testid="voice-call-end"], button[aria-label="End Voice mode"]');
+        const controls = document.querySelector('[data-testid="voice-call-controls"], [data-testid="voice-dock"]');
+        const endBtn = document.querySelector('[data-testid="voice-call-end"], [data-testid="voice-end-button"], [data-testid="voice-dock-end"], button[aria-label="End Voice mode"]');
         const startBtn = document.querySelector('[data-testid="voice-start-button"], button[aria-label="Start Voice mode"]');
-        const muteBtn = document.querySelector('[data-testid="voice-mute-button"]');
+        const muteBtn = document.querySelector('[data-testid="voice-mute-button"], [data-testid="voice-dock-mute"]');
         const agentMuteBtn = document.querySelector('[data-testid="voice-call-agent-mute"]');
-        const timerEl = document.querySelector('[data-testid="voice-call-controls"] [role="timer"]');
+        const timerEl = document.querySelector('[data-testid="voice-call-controls"] [role="timer"], [data-testid="voice-dock"] [role="timer"]');
         const speakerEl = document.querySelector('[data-testid="live-turn-speaker"]');
+        const warnEl = document.querySelector('[data-testid="voice-mic-warning"], [data-testid="voice-error-tip"]');
         const active = Boolean(controls || endBtn);
         return {
             active: active,
@@ -4801,7 +5391,8 @@ def antigravity_voice_call_status(target_chat_id=None):
             mic_muted: muteBtn ? (muteBtn.getAttribute('aria-pressed') === 'true') : false,
             agent_muted: agentMuteBtn ? (agentMuteBtn.getAttribute('aria-pressed') === 'true') : false,
             timer: timerEl ? (timerEl.innerText || '').trim() : '',
-            speaker: speakerEl ? (speakerEl.getAttribute('data-speaker') || '') : ''
+            speaker: speakerEl ? (speakerEl.getAttribute('data-speaker') || '') : '',
+            warning: warnEl ? (warnEl.innerText || '').trim() : ''
         };
     })()"""
     ws_url = _find_antigravity_voice_ws_url(target_chat_id=target_chat_id)
@@ -4820,7 +5411,8 @@ def antigravity_voice_call_status(target_chat_id=None):
         "mic_muted": bool(res.get("mic_muted", False)),
         "agent_muted": bool(res.get("agent_muted", False)),
         "timer": res.get("timer") or "",
-        "speaker": res.get("speaker") or ""
+        "speaker": res.get("speaker") or "",
+        "warning": res.get("warning") or ""
     }
 
 def antigravity_voice_call_start(target_chat_id=None):
@@ -4870,7 +5462,7 @@ def antigravity_voice_call_stop(target_chat_id=None):
         return {"success": True, "already_inactive": True, **status}
 
     js_click = """(() => {
-        const endBtn = document.querySelector('[data-testid="voice-call-end"], button[aria-label="End Voice mode"]');
+        const endBtn = document.querySelector('[data-testid="voice-call-end"], [data-testid="voice-end-button"], [data-testid="voice-dock-end"], button[aria-label="End Voice mode"]');
         if (!endBtn) return 'NO_END_BTN';
         if (endBtn.disabled) return 'END_BTN_DISABLED';
         endBtn.click();
@@ -5005,6 +5597,12 @@ async def handle_ws_voice_call(request):
                         payload = None
                     if isinstance(payload, dict) and payload.get("type") in ("stop", "hangup"):
                         break
+                    if isinstance(payload, dict) and payload.get("type") == "agent_mute":
+                        ws_url = _find_antigravity_voice_ws_url(target_chat_id=target_chat_id)
+                        eval_in_antigravity("""(() => {
+                            const btn = document.querySelector('[data-testid="voice-call-agent-mute"]');
+                            if (btn) btn.click();
+                        })()""", ws_url=ws_url)
                 elif msg.type in (web.WSMsgType.ERROR, web.WSMsgType.CLOSE):
                     break
 
@@ -5032,15 +5630,29 @@ async def handle_ws_voice_call(request):
 
             route_res = await asyncio.to_thread(bridge.route_antigravity_audio)
             print(f"[TARS VoiceCall] Enrutamiento inicial de audio: {route_res}")
-            if not route_res.get("moved_sink_inputs") or not route_res.get("moved_source_outputs"):
-                reroute_task = asyncio.create_task(_delayed_reroute())
+            reroute_task = asyncio.create_task(_delayed_reroute())
 
             async def _monitor_voice_mode_status():
                 nonlocal ended_by_antigravity
+                last_status_sig = None
                 await asyncio.sleep(2.0)
                 while bridge.is_active and not ws.closed:
                     try:
                         st = await asyncio.to_thread(antigravity_voice_call_status, target_chat_id)
+                        if isinstance(st, dict) and st.get("ok") and st.get("active") and not ws.closed:
+                            sig = (st.get("speaker"), st.get("agent_muted"), st.get("warning"))
+                            if sig != last_status_sig:
+                                last_status_sig = sig
+                                try:
+                                    await ws.send_json({
+                                        "type": "status",
+                                        "speaker": st.get("speaker") or "",
+                                        "timer": st.get("timer") or "",
+                                        "agent_muted": bool(st.get("agent_muted", False)),
+                                        "warning": st.get("warning") or "",
+                                    })
+                                except Exception:
+                                    pass
                         if isinstance(st, dict) and st.get("ok") and not st.get("active"):
                             await asyncio.sleep(0.8)
                             if not bridge.is_active or ws.closed:
@@ -5227,8 +5839,14 @@ def init_app():
     app.router.add_get("/api/chats", handle_get_chats)
     app.router.add_get("/api/chat_history", handle_chat_history)
     app.router.add_post("/api/switch_chat", handle_switch_chat)
+    app.router.add_post("/api/antigravity/new_chat", handle_antigravity_new_chat)
     app.router.add_get("/api/models", handle_get_models)
     app.router.add_post("/api/switch_model", handle_switch_model)
+    app.router.add_get("/api/antigravity/permissions", handle_get_antigravity_permissions)
+    app.router.add_post("/api/antigravity/permissions", handle_set_antigravity_permissions)
+    app.router.add_get("/api/antigravity/interactive", handle_get_antigravity_interactive)
+    app.router.add_post("/api/antigravity/interactive/reply", handle_reply_antigravity_interactive)
+    app.router.add_post("/api/antigravity/slash", handle_antigravity_slash)
     app.router.add_get("/api/cerebro", handle_get_cerebro)
     app.router.add_post("/api/cerebro", handle_set_cerebro)
     app.router.add_get("/api/opencode/permissions", handle_opencode_permissions)

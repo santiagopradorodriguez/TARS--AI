@@ -269,7 +269,7 @@ class PipeWireVoiceBridge:
                     continue
                 if not self._matches_antigravity(sink_input, client_map):
                     props = sink_input.get("properties") or {}
-                    print(f"[TARS VoiceBridge] Ignorado sink-input {idx}: app={props.get('application.name')} bin={props.get('application.process.binary')}")
+                    logger.debug("Ignorado sink-input %s: app=%s bin=%s", idx, props.get("application.name"), props.get("application.process.binary"))
                     continue
 
                 if idx not in self._saved_sink_inputs and current_sink is not None:

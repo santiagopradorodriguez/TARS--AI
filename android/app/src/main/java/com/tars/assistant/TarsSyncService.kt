@@ -79,6 +79,8 @@ class TarsSyncService : Service() {
     private var lastNotifiedIndex = 0
     private var lastSyncedUrl = ""
     private var isCallActive = false
+    private var lastInteractiveSignature: String = ""
+    private var lastHttpStatus: Int = 200
 
     override fun onCreate() {
         super.onCreate()
@@ -184,7 +186,7 @@ class TarsSyncService : Service() {
                 } catch (e: Exception) {
                     // Manejo silencioso de reconexion
                 }
-                delay(2000)
+                delay(if (lastHttpStatus == 401) 15000L else 2000L)
             }
         }
     }
@@ -224,6 +226,24 @@ class TarsSyncService : Service() {
             // El modelo sigue respondiendo
         } else if (stepIndex > lastNotifiedIndex && !isProcessing) {
             lastNotifiedIndex = stepIndex
+        }
+
+        val interactive = json.optJSONObject("antigravity_interactive")
+        if (interactive != null) {
+            val sig = listOf(
+                interactive.optString("type"),
+                interactive.optString("question"),
+                interactive.optString("title"),
+                interactive.optString("command")
+            ).joinToString("|")
+            if (sig.replace("|", "").isNotBlank() && sig != lastInteractiveSignature) {
+                lastInteractiveSignature = sig
+                val promptTitle = interactive.optString("question")
+                    .ifBlank { interactive.optString("title", "Accion pendiente en Antigravity") }
+                showIncomingMessageNotification("TARS requiere tu respuesta", promptTitle)
+            }
+        } else {
+            lastInteractiveSignature = ""
         }
     }
 
@@ -277,7 +297,9 @@ class TarsSyncService : Service() {
                 conn.setRequestProperty("X-TARS-Token", tok)
             }
 
-            if (conn.responseCode == 200) {
+            val code = conn.responseCode
+            lastHttpStatus = code
+            if (code == 200) {
                 BufferedReader(InputStreamReader(conn.inputStream)).use { it.readText() }
             } else {
                 null

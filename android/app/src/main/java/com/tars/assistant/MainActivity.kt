@@ -233,6 +233,18 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        val curUrl = webView.url
+        if ((curUrl.isNullOrBlank() || curUrl == "about:blank") && activeSettingsDialog?.isShowing != true) {
+            val savedLocal = prefs.getString(KEY_LOCAL_IP, "") ?: ""
+            val savedTs = prefs.getString(KEY_TS_DOMAIN, "") ?: ""
+            if (savedLocal.isNotBlank() || savedTs.isNotBlank()) {
+                connectToBestNetwork(savedLocal, savedTs)
+            }
+        }
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     private fun setupWebView() {
         val s = webView.settings
@@ -634,6 +646,39 @@ class MainActivity : AppCompatActivity() {
         fun releaseCallWakeLock() {
             runOnUiThread {
                 releaseCallWakeLockInternal()
+            }
+        }
+
+        @JavascriptInterface
+        fun openQrScanner() {
+            runOnUiThread {
+                launchQrScanner()
+            }
+        }
+
+        @JavascriptInterface
+        fun openConnectionSettings() {
+            runOnUiThread {
+                showSettingsDialog(isFirstRun = false)
+            }
+        }
+
+        @JavascriptInterface
+        fun clearConnectionData() {
+            runOnUiThread {
+                prefs.edit()
+                    .remove(KEY_LOCAL_IP)
+                    .remove(KEY_TS_DOMAIN)
+                    .remove(KEY_LAST_WORKING_URL)
+                    .remove(KEY_AUTH_TOKEN)
+                    .remove(TarsTlsPinning.KEY_CERT_FP)
+                    .apply()
+                try {
+                    android.webkit.CookieManager.getInstance().removeAllCookies(null)
+                    android.webkit.WebStorage.getInstance().deleteAllData()
+                } catch (e: Exception) {}
+                webView.loadUrl("about:blank")
+                showSettingsDialog(isFirstRun = true)
             }
         }
     }
