@@ -2518,3 +2518,15 @@ body {
     border-color: rgba(239, 68, 68, 0.65);
     color: #fca5a5;
 }
+
+.voice-call-action-btn.speaker-btn .voice-call-btn-circle {
+    background: rgba(255, 255, 255, 0.1);
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    color: #f8fafc;
+}
+
+.voice-call-action-btn.speaker-btn.is-speaker-on .voice-call-btn-circle {
+    background: rgba(56, 189, 248, 0.24);
+    border-color: rgba(56, 189, 248, 0.75);
+    color: #7dd3fc;
+}

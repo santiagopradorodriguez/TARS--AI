@@ -3570,6 +3570,7 @@ class VoiceCallClient {
         this.nextPlayTime = 0;
         this.isMuted = false;
         this.isAgentMuted = false;
+        this.isSpeakerOn = true;
         this.isCalling = false;
         this.isTearingDown = false;
         this.hadServerError = false;
@@ -3763,7 +3764,7 @@ class VoiceCallClient {
 
         if (this.audioCtx.audioWorklet && typeof AudioWorkletNode !== 'undefined') {
             try {
-                await this.audioCtx.audioWorklet.addModule('/static/voice_call_worklet.js?v=9.1');
+                await this.audioCtx.audioWorklet.addModule('/static/voice_call_worklet.js?v=9.2');
 
                 const workletNode = new AudioWorkletNode(this.audioCtx, 'voice-call-pcm-processor');
                 workletNode.port.onmessage = (event) => {
@@ -3874,6 +3875,12 @@ class VoiceCallClient {
         if (window.AndroidBridge && typeof window.AndroidBridge.acquireCallWakeLock === 'function') {
             try { window.AndroidBridge.acquireCallWakeLock(); } catch (e) {}
         }
+        if (window.AndroidBridge && typeof window.AndroidBridge.isCallSpeakerphoneOn === 'function') {
+            try { this.isSpeakerOn = Boolean(window.AndroidBridge.isCallSpeakerphoneOn()); } catch (e) {}
+        } else {
+            this.isSpeakerOn = true;
+        }
+        this.updateSpeakerUI();
 
         if (this.els.timer) this.els.timer.innerText = '00:00';
         this.updateMuteUI();
@@ -3995,8 +4002,30 @@ class VoiceCallClient {
             agentMuteBtn.classList.toggle('is-muted', this.isAgentMuted);
         }
         if (agentMuteLabel) {
-            agentMuteLabel.innerText = this.isAgentMuted ? 'Voz IA silenciada' : 'Silenciar voz IA';
+            agentMuteLabel.innerText = this.isAgentMuted ? 'Voz IA off' : 'Voz IA';
         }
+    }
+
+    updateSpeakerUI() {
+        const { speakerBtn, speakerOnIcon, earpieceIcon, speakerLabel } = this.els;
+        if (speakerBtn) {
+            speakerBtn.classList.toggle('is-speaker-on', this.isSpeakerOn);
+            speakerBtn.title = this.isSpeakerOn ? 'Cambiar a auricular (modo llamada)' : 'Cambiar a altavoz';
+        }
+        if (speakerOnIcon) speakerOnIcon.style.display = this.isSpeakerOn ? 'inline' : 'none';
+        if (earpieceIcon) earpieceIcon.style.display = this.isSpeakerOn ? 'none' : 'inline';
+        if (speakerLabel) speakerLabel.innerText = this.isSpeakerOn ? 'Altavoz' : 'Auricular';
+    }
+
+    toggleSpeaker() {
+        if (!this.isCalling) return;
+        this.isSpeakerOn = !this.isSpeakerOn;
+        if (window.AndroidBridge && typeof window.AndroidBridge.setCallSpeakerphone === 'function') {
+            try {
+                this.isSpeakerOn = Boolean(window.AndroidBridge.setCallSpeakerphone(this.isSpeakerOn));
+            } catch (e) {}
+        }
+        this.updateSpeakerUI();
     }
 
     toggleAgentMute() {
@@ -4088,6 +4117,7 @@ class VoiceCallClient {
 const voiceCallOpenBtn = document.getElementById('voice-call-open-btn');
 const voiceCallOverlay = document.getElementById('voice-call-overlay');
 const voiceCallMuteBtn = document.getElementById('voice-call-mute-btn');
+const voiceCallSpeakerBtn = document.getElementById('voice-call-speaker-btn');
 const voiceCallAgentMuteBtn = document.getElementById('voice-call-agent-mute-btn');
 const voiceCallHangupBtn = document.getElementById('voice-call-hangup-btn');
 
@@ -4102,6 +4132,10 @@ const voiceCallClient = new VoiceCallClient({
     micOnIcon: document.getElementById('voice-call-mic-on-icon'),
     micOffIcon: document.getElementById('voice-call-mic-off-icon'),
     muteLabel: document.getElementById('voice-call-mute-label'),
+    speakerBtn: voiceCallSpeakerBtn,
+    speakerOnIcon: document.getElementById('voice-call-speaker-on-icon'),
+    earpieceIcon: document.getElementById('voice-call-earpiece-icon'),
+    speakerLabel: document.getElementById('voice-call-speaker-label'),
     agentMuteBtn: voiceCallAgentMuteBtn,
     agentMuteLabel: document.getElementById('voice-call-agent-mute-label')
 });
@@ -4115,6 +4149,11 @@ if (voiceCallOpenBtn) {
 if (voiceCallMuteBtn) {
     voiceCallMuteBtn.addEventListener('click', () => {
         voiceCallClient.toggleMute();
+    });
+}
+if (voiceCallSpeakerBtn) {
+    voiceCallSpeakerBtn.addEventListener('click', () => {
+        voiceCallClient.toggleSpeaker();
     });
 }
 if (voiceCallAgentMuteBtn) {

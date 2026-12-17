@@ -79,6 +79,7 @@ class MainActivity : AppCompatActivity() {
     private var isWakeWordListening = false
     private val mainHandler = Handler(Looper.getMainLooper())
     private var callWakeLock: PowerManager.WakeLock? = null
+    private var callSpeakerEnabled: Boolean = true
 
     private val activityScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private val RECORD_AUDIO_PERMISSION_CODE = 101
@@ -650,6 +651,20 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun setCallSpeakerphone(enabled: Boolean): Boolean {
+            callSpeakerEnabled = enabled
+            runOnUiThread {
+                configureCallAudioRouting(active = true, preferSpeaker = enabled)
+            }
+            return callSpeakerEnabled
+        }
+
+        @JavascriptInterface
+        fun isCallSpeakerphoneOn(): Boolean {
+            return callSpeakerEnabled
+        }
+
+        @JavascriptInterface
         fun openQrScanner() {
             runOnUiThread {
                 launchQrScanner()
@@ -698,7 +713,7 @@ class MainActivity : AppCompatActivity() {
             if (callWakeLock?.isHeld == false) {
                 callWakeLock?.acquire(10 * 60 * 1000L)
             }
-            configureCallAudioRouting(active = true)
+            configureCallAudioRouting(active = true, preferSpeaker = null)
             TarsSyncService.setCallActive(this, true)
         } catch (e: Exception) {}
     }
@@ -708,12 +723,12 @@ class MainActivity : AppCompatActivity() {
             if (callWakeLock?.isHeld == true) {
                 callWakeLock?.release()
             }
-            configureCallAudioRouting(active = false)
+            configureCallAudioRouting(active = false, preferSpeaker = null)
             TarsSyncService.setCallActive(this, false)
         } catch (e: Exception) {}
     }
 
-    private fun configureCallAudioRouting(active: Boolean) {
+    private fun configureCallAudioRouting(active: Boolean, preferSpeaker: Boolean? = null) {
         try {
             val audioManager = getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
             if (!active) {
@@ -739,18 +754,31 @@ class MainActivity : AppCompatActivity() {
                         dev.type == android.media.AudioDeviceInfo.TYPE_BLE_HEADSET)
             }
 
-            if (!hasExternalHeadset) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    val speaker = audioManager.availableCommunicationDevices.firstOrNull {
-                        it.type == android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
-                    }
-                    if (speaker != null) {
-                        audioManager.setCommunicationDevice(speaker)
-                    }
+            val useSpeaker = preferSpeaker ?: !hasExternalHeadset
+            callSpeakerEnabled = useSpeaker
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val commDevices = audioManager.availableCommunicationDevices
+                val targetDevice = if (useSpeaker) {
+                    commDevices.firstOrNull { it.type == android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
                 } else {
-                    @Suppress("DEPRECATION")
-                    audioManager.isSpeakerphoneOn = true
+                    commDevices.firstOrNull {
+                        it.type == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+                            it.type == android.media.AudioDeviceInfo.TYPE_BLE_HEADSET ||
+                            it.type == android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+                            it.type == android.media.AudioDeviceInfo.TYPE_USB_HEADSET
+                    } ?: commDevices.firstOrNull {
+                        it.type == android.media.AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
+                    }
                 }
+                if (targetDevice != null) {
+                    audioManager.setCommunicationDevice(targetDevice)
+                } else {
+                    audioManager.clearCommunicationDevice()
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                audioManager.isSpeakerphoneOn = useSpeaker
             }
         } catch (e: Exception) {}
     }

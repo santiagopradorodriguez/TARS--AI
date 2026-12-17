@@ -70,14 +70,12 @@ jobs:
       - name: Publicar Release directa para celular
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.3.1
-          name: TARS Android v1.3.1 - Release Firmado
+          tag_name: v1.3.2
+          name: TARS Android v1.3.2 - Release Firmado
           body: |
-            TARS Assistant v1.3.1 para Android:
-            - Interfaz fluida: /api/sync optimizado con snapshot CDP unico en cache y carga instantanea de chats
-            - Header reorganizado en 2 filas claras (Chat, Modelo, Modo/Turbo, / Comandos, PC y Extras) sin textos cortados
-            - Enlaces en modo oscuro con alto contraste cyan
-            - Modo Llamada con ganancia bidireccional (altavoz 2.4x con compresor + microfono 1.8x) y ruteo automatico altavoz/auriculares en Android
+            TARS Assistant v1.3.2 para Android:
+            - Boton Altavoz / Auricular en la pantalla de llamada estilo WhatsApp (alterna entre altavoz y auricular pegado al oido o auriculares Bluetooth)
+            - Incluye mejoras de interfaz fluida v9.2, controles en 2 filas y ganancia bidireccional de audio
           draft: false
           prerelease: false
           files: build_output/TARS-Assistant.apk
