@@ -279,15 +279,19 @@ def _speak_tars(text):
     if not clean:
         return
     try:
-        speak_script = recurso_tars("speak_response.py")
-        if os.path.exists(speak_script):
+        wav_file = ruta_runtime("freefall_tts_reply.wav")
+        from tars_voice_engine import synthesize_speech
+
+        synthesize_speech(clean, wav_file)
+        if os.path.exists(wav_file):
             subprocess.Popen(
-                [python_tts(), speak_script, clean],
+                [python_tts(), recurso_tars("tars_player.py"), wav_file],
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
+                start_new_session=True,
             )
-    except Exception:
-        pass
+    except Exception as exc:
+        print(f"[TARS FreeFall] Error TTS: {exc}", flush=True)
 
 
 def process_freefall_voice(wav_path):
