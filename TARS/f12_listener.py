@@ -23,6 +23,13 @@ OPENCODE_DICTATING_LOCK = ruta_runtime("opencode_dictating.lock")
 SPEAKING_LOCK = ruta_runtime("tars_speaking.lock")
 CHATGPT_VOICE_WAV = ruta_runtime("chatgpt_voice.wav")
 OPENCODE_VOICE_WAV = ruta_runtime("opencode_voice.wav")
+FREEFALL_DICTATING_LOCK = ruta_runtime("freefall_dictating.lock")
+FREEFALL_VOICE_WAV = ruta_runtime("freefall_voice.wav")
+FREEFALL_CONSENT_FILE = os.path.join(os.path.dirname(STATE_FILE), "freefall_drive_consent.json")
+FREEFALL_BIN = os.path.expanduser("~/.local/bin/freefall-fast")
+
+_ctrl_held = set()
+_last_ff_hotkey_ts = 0.0
 
 
 def _resolver_python_whisper() -> str:
@@ -185,8 +192,98 @@ def trigger_killswitch():
         except Exception:
             pass
         subprocess.run(["pkill", "-9", "-f", "arecord.*opencode_voice.wav"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if os.path.exists(FREEFALL_DICTATING_LOCK):
+        try:
+            os.remove(FREEFALL_DICTATING_LOCK)
+        except Exception:
+            pass
+        subprocess.run(["pkill", "-9", "-f", "arecord.*freefall_voice.wav"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    subprocess.run(["pkill", "-f", "freefall.*run"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     set_mode("off")
     play_sound(CANCEL_TONE)
+
+
+def is_freefall_drive_enabled():
+    try:
+        if not os.path.exists(FREEFALL_CONSENT_FILE):
+            return False
+        with open(FREEFALL_CONSENT_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        return isinstance(data, dict) and data.get("drive_enabled") is True
+    except Exception:
+        return False
+
+
+def process_freefall_voice(wav_path):
+    try:
+        script = """
+import whisper, sys
+try:
+    model = whisper.load_model("tiny")
+    res = model.transcribe(sys.argv[1], language="es", fp16=False)
+    text = res.get("text", "").strip()
+    if text:
+        sys.stdout.write(text)
+except Exception:
+    pass
+"""
+        text = subprocess.check_output([PYTHON_WHISPER, "-c", script, wav_path], text=True).strip()
+        if not text:
+            subprocess.run(
+                ["notify-send", "TARS FreeFall", "No se escucho ninguna orden", "-t", "2000"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=False,
+            )
+            return
+        live = is_freefall_drive_enabled()
+        title = "TARS FreeFall (Drive)" if live else "TARS FreeFall (Dry-Run)"
+        subprocess.run(
+            ["notify-send", title, text, "-t", "2500"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+        subprocess.run(["pkill", "-f", "freefall.*run"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        cmd = [FREEFALL_BIN, "run"]
+        cmd += ["--live", "--yes-live"] if live else ["--dry-run"]
+        cmd += ["--display", "0", "--text", text]
+        env = os.environ.copy()
+        env.setdefault("DISPLAY", ":0")
+        subprocess.Popen(cmd, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except Exception:
+        pass
+
+
+def trigger_freefall_hotkey():
+    stop_all_speech()
+    if os.path.exists(FREEFALL_DICTATING_LOCK):
+        try:
+            os.remove(FREEFALL_DICTATING_LOCK)
+        except Exception:
+            pass
+        play_sound(RECORD_END_TONE)
+        subprocess.run(["pkill", "-INT", "-f", "arecord.*freefall_voice.wav"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        time.sleep(0.05)
+        threading.Thread(target=process_freefall_voice, args=(FREEFALL_VOICE_WAV,), daemon=True).start()
+    else:
+        try:
+            with open(FREEFALL_DICTATING_LOCK, "w") as f:
+                f.write("1")
+        except Exception:
+            pass
+        play_sound(RECORD_START_TONE)
+        subprocess.run(
+            ["notify-send", "TARS FreeFall", "Escuchando... (Ctrl+Espacio para enviar)", "-t", "2000"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+        subprocess.Popen(
+            ["arecord", "-D", "default", "-r", "16000", "-c", "1", "-f", "S16_LE", FREEFALL_VOICE_WAV],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
 
 def process_chatgpt_transcription(wav_path=None):
     wav = wav_path or CHATGPT_VOICE_WAV
@@ -282,6 +379,17 @@ def trigger_single_action():
             send_ctrl_m()
 
 def on_press(key):
+    global _last_ff_hotkey_ts
+    if key in (keyboard.Key.ctrl, keyboard.Key.ctrl_l, keyboard.Key.ctrl_r):
+        _ctrl_held.add(key)
+        return
+    if key == keyboard.Key.space and _ctrl_held:
+        now = time.time()
+        if now - _last_ff_hotkey_ts >= 0.35:
+            _last_ff_hotkey_ts = now
+            threading.Thread(target=trigger_freefall_hotkey, daemon=True).start()
+        return
+
     if not is_target_key(key):
         return
 
@@ -352,15 +460,20 @@ def monitor_bluetooth_headsets():
         except Exception:
             time.sleep(3)
 
+def on_release(key):
+    if key in (keyboard.Key.ctrl, keyboard.Key.ctrl_l, keyboard.Key.ctrl_r):
+        _ctrl_held.discard(key)
+
+
 def main():
     threading.Thread(target=monitor_bluetooth_headsets, daemon=True).start()
-    for lock in [DICTATING_LOCK, CHATGPT_DICTATING_LOCK, OPENCODE_DICTATING_LOCK]:
+    for lock in [DICTATING_LOCK, CHATGPT_DICTATING_LOCK, OPENCODE_DICTATING_LOCK, FREEFALL_DICTATING_LOCK]:
         if os.path.exists(lock):
             try:
                 os.remove(lock)
             except Exception:
                 pass
-    with keyboard.Listener(on_press=on_press) as listener:
+    with keyboard.Listener(on_press=on_press, on_release=on_release) as listener:
         listener.join()
 
 if __name__ == "__main__":
