@@ -2,6 +2,7 @@
 import sys
 import os
 import json
+import time
 import threading
 import subprocess
 from PyQt5.QtWidgets import QApplication, QSystemTrayIcon, QMenu, QAction, QActionGroup
@@ -62,6 +63,7 @@ except ImportError as exc:
         return "OpenCode apagado"
 
 STATE_FILE = ruta_estado()
+FREEFALL_CONSENT_FILE = os.path.join(os.path.dirname(STATE_FILE), "freefall_drive_consent.json")
 ICON_GREEN = recurso_tars("tars_green.png")
 ICON_YELLOW = recurso_tars("tars_yellow.png")
 ICON_RED = recurso_tars("tars_red.png")
@@ -85,6 +87,46 @@ CEREBROS = ("opencode", "antigravity")
 
 # Cada cuantos ticks del timer (500 ms) se vuelve a consultar el servicio
 INTERVALO_ESTADO_SERVICIO = 6
+
+
+def get_freefall_drive():
+    try:
+        if not os.path.exists(FREEFALL_CONSENT_FILE):
+            return False
+        with open(FREEFALL_CONSENT_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        return isinstance(data, dict) and data.get("drive_enabled") is True
+    except Exception:
+        return False
+
+
+def save_freefall_drive(enabled):
+    try:
+        os.makedirs(os.path.dirname(FREEFALL_CONSENT_FILE), exist_ok=True)
+        payload = {
+            "drive_enabled": bool(enabled),
+            "source": "tars_tray",
+            "updated_at": time.time(),
+        }
+        tmp_path = FREEFALL_CONSENT_FILE + ".tmp"
+        with open(tmp_path, "w", encoding="utf-8") as f:
+            json.dump(payload, f, indent=2)
+            f.write("\n")
+        os.chmod(tmp_path, 0o600)
+        os.replace(tmp_path, FREEFALL_CONSENT_FILE)
+        msg = (
+            "Control de pantalla ACTIVO (doble Esc para detener)"
+            if enabled
+            else "Control de pantalla en modo seguro (Dry-Run)"
+        )
+        subprocess.run(
+            ["notify-send", "TARS FreeFall", msg, "-t", "2500"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+    except Exception:
+        pass
 
 
 def get_voice():
@@ -193,6 +235,7 @@ class TarsTrayApp:
         self.current_mode = get_mode()
         self.current_voice = get_voice()
         self.current_brain = get_brain()
+        self.current_freefall_drive = get_freefall_drive()
 
         # Estado del servicio OpenCode: se consulta en un hilo para no
         # trabar la interfaz con el chequeo de puerto.
@@ -272,6 +315,12 @@ class TarsTrayApp:
         self.action_qr.triggered.connect(self.show_qr_dialog)
         self.menu.addAction(self.action_qr)
 
+        # Control de Pantalla FreeFall (Drive / Dry-Run)
+        self.action_freefall_drive = QAction("Control de Pantalla (FreeFall: Dry-Run)", self.menu, checkable=True)
+        self.action_freefall_drive.triggered.connect(self.toggle_freefall_drive)
+        self.menu.addAction(self.action_freefall_drive)
+        self.update_freefall_display(self.current_freefall_drive)
+
         self.menu.addSeparator()
 
         # Submenú de Selección de Cerebro
@@ -319,6 +368,24 @@ class TarsTrayApp:
         except Exception:
             pass
         self.app.quit()
+
+    def toggle_freefall_drive(self, checked):
+        enabled = bool(checked)
+        self.current_freefall_drive = enabled
+        save_freefall_drive(enabled)
+        self.update_freefall_display(enabled)
+        self.update_display(self.current_mode)
+
+    def update_freefall_display(self, enabled):
+        enabled = bool(enabled)
+        self.action_freefall_drive.blockSignals(True)
+        self.action_freefall_drive.setChecked(enabled)
+        self.action_freefall_drive.setText(
+            "Control de Pantalla (FreeFall: Drive ON)"
+            if enabled
+            else "Control de Pantalla (FreeFall: Dry-Run)"
+        )
+        self.action_freefall_drive.blockSignals(False)
 
     def switch_voice(self, new_voice):
         if self.current_voice != new_voice:
@@ -393,6 +460,8 @@ class TarsTrayApp:
             tooltip = "TARS: Apagado (Micrófono cerrado)"
             self.action_off.setChecked(True)
 
+        if self.current_freefall_drive:
+            tooltip += " | FreeFall Drive ON"
         if os.path.exists(icon_path):
             self.tray.setIcon(QIcon(icon_path))
         self.tray.setToolTip(tooltip)
@@ -402,6 +471,12 @@ class TarsTrayApp:
         if disk_mode != self.current_mode:
             self.current_mode = disk_mode
             self.update_display(disk_mode)
+
+        disk_ff = get_freefall_drive()
+        if disk_ff != self.current_freefall_drive:
+            self.current_freefall_drive = disk_ff
+            self.update_freefall_display(disk_ff)
+            self.update_display(self.current_mode)
 
         disk_voice = get_voice()
         if disk_voice != self.current_voice:
