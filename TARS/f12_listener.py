@@ -214,9 +214,74 @@ def is_freefall_drive_enabled():
         return False
 
 
+def _load_gemini_key():
+    env_path = os.path.expanduser("~/.config/freefall/env")
+    if os.environ.get("GEMINI_API_KEY"):
+        return os.environ["GEMINI_API_KEY"].strip()
+    try:
+        with open(env_path, "r", encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if line.startswith("GEMINI_API_KEY="):
+                    return line.split("=", 1)[1].strip()
+    except Exception:
+        pass
+    return ""
+
+
+def _transcribe_gemini(wav_path):
+    import base64
+    import urllib.request
+
+    api_key = _load_gemini_key()
+    if not api_key or not os.path.exists(wav_path):
+        return ""
+    with open(wav_path, "rb") as f:
+        audio_b64 = base64.b64encode(f.read()).decode("ascii")
+    payload = {
+        "contents": [
+            {
+                "role": "user",
+                "parts": [
+                    {
+                        "text": "Transcribe exactamente lo que se dice en espanol. Devuelve solo la transcripcion, sin comillas ni explicaciones."
+                    },
+                    {
+                        "inline_data": {
+                            "mime_type": "audio/wav",
+                            "data": audio_b64,
+                        }
+                    },
+                ],
+            }
+        ],
+        "generationConfig": {"temperature": 0.0},
+    }
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-transcribe:generateContent?key={api_key}"
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+    )
+    with urllib.request.urlopen(req, timeout=15) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+    parts = (
+        (data.get("candidates") or [{}])[0]
+        .get("content", {})
+        .get("parts") or []
+    )
+    return " ".join(p.get("text", "") for p in parts if isinstance(p, dict)).strip()
+
+
 def process_freefall_voice(wav_path):
     try:
-        script = """
+        text = ""
+        try:
+            text = _transcribe_gemini(wav_path)
+        except Exception:
+            text = ""
+        if not text:
+            script = """
 import whisper, sys
 try:
     model = whisper.load_model("tiny")
@@ -227,7 +292,7 @@ try:
 except Exception:
     pass
 """
-        text = subprocess.check_output([PYTHON_WHISPER, "-c", script, wav_path], text=True).strip()
+            text = subprocess.check_output([PYTHON_WHISPER, "-c", script, wav_path], text=True).strip()
         if not text:
             subprocess.run(
                 ["notify-send", "TARS FreeFall", "No se escucho ninguna orden", "-t", "2000"],
