@@ -273,6 +273,22 @@ def _transcribe_gemini(wav_path):
     return " ".join(p.get("text", "") for p in parts if isinstance(p, dict)).strip()
 
 
+def _speak_tars(text):
+    clean = (text or "").strip()
+    if not clean:
+        return
+    try:
+        speak_script = recurso_tars("speak_response.py")
+        if os.path.exists(speak_script):
+            subprocess.Popen(
+                [python_tts(), speak_script, clean],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+    except Exception:
+        pass
+
+
 def process_freefall_voice(wav_path):
     try:
         text = ""
@@ -300,6 +316,7 @@ except Exception:
                 stderr=subprocess.DEVNULL,
                 check=False,
             )
+            _speak_tars("No escuche ninguna orden.")
             return
         live = is_freefall_drive_enabled()
         title = "TARS FreeFall (Drive)" if live else "TARS FreeFall (Dry-Run)"
@@ -315,7 +332,34 @@ except Exception:
         cmd += ["--display", "0", "--text", text]
         env = os.environ.copy()
         env.setdefault("DISPLAY", ":0")
-        subprocess.Popen(cmd, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        proc = subprocess.Popen(
+            cmd,
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            bufsize=1,
+        )
+        spoke_any = False
+        last_result = ""
+        if proc.stdout is not None:
+            for raw_line in proc.stdout:
+                line = raw_line.strip()
+                if "] say:" in line:
+                    msg = line.split("] say:", 1)[1].strip().strip('"')
+                    if msg:
+                        spoke_any = True
+                        _speak_tars(msg)
+                elif "] result:" in line:
+                    last_result = line.split("] result:", 1)[1].strip()
+        proc.wait(timeout=5)
+        if not spoke_any and last_result:
+            if "error" in last_result.lower():
+                _speak_tars("Hubo un error al ejecutar la orden.")
+            elif ":" in last_result:
+                _speak_tars(last_result.split(":", 1)[1].strip())
+            else:
+                _speak_tars("Listo.")
     except Exception:
         pass
 
