@@ -29,7 +29,8 @@ FREEFALL_CONSENT_FILE = os.path.join(os.path.dirname(STATE_FILE), "freefall_driv
 FREEFALL_BIN = os.path.expanduser("~/.local/bin/freefall-fast")
 
 _ctrl_held = set()
-_last_ff_hotkey_ts = 0.0
+_ff_ptt_active = False
+_ff_ptt_lock = threading.Lock()
 
 
 def _resolver_python_whisper() -> str:
@@ -353,46 +354,56 @@ except Exception:
                 elif "] result:" in line:
                     last_result = line.split("] result:", 1)[1].strip()
         proc.wait(timeout=5)
-        if not spoke_any and last_result:
-            if "error" in last_result.lower():
+        if not spoke_any:
+            if last_result and "error" in last_result.lower():
                 _speak_tars("Hubo un error al ejecutar la orden.")
-            elif ":" in last_result:
-                _speak_tars(last_result.split(":", 1)[1].strip())
             else:
-                _speak_tars("Listo.")
+                _speak_tars("Ya hice tu tarea.")
+    except Exception:
+        _speak_tars("Hubo un error al ejecutar la orden.")
+
+
+def start_freefall_ptt():
+    global _ff_ptt_active
+    with _ff_ptt_lock:
+        if _ff_ptt_active:
+            return
+        _ff_ptt_active = True
+    stop_all_speech()
+    try:
+        with open(FREEFALL_DICTATING_LOCK, "w") as f:
+            f.write("1")
     except Exception:
         pass
+    play_sound(RECORD_START_TONE)
+    subprocess.run(
+        ["notify-send", "TARS FreeFall", "Escuchando... (suelta Ctrl+Espacio para enviar)", "-t", "1800"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        check=False,
+    )
+    subprocess.Popen(
+        ["arecord", "-D", "default", "-r", "16000", "-c", "1", "-f", "S16_LE", FREEFALL_VOICE_WAV],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
 
 
-def trigger_freefall_hotkey():
-    stop_all_speech()
-    if os.path.exists(FREEFALL_DICTATING_LOCK):
-        try:
+def stop_freefall_ptt():
+    global _ff_ptt_active
+    with _ff_ptt_lock:
+        if not _ff_ptt_active:
+            return
+        _ff_ptt_active = False
+    try:
+        if os.path.exists(FREEFALL_DICTATING_LOCK):
             os.remove(FREEFALL_DICTATING_LOCK)
-        except Exception:
-            pass
-        play_sound(RECORD_END_TONE)
-        subprocess.run(["pkill", "-INT", "-f", "arecord.*freefall_voice.wav"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        time.sleep(0.05)
-        threading.Thread(target=process_freefall_voice, args=(FREEFALL_VOICE_WAV,), daemon=True).start()
-    else:
-        try:
-            with open(FREEFALL_DICTATING_LOCK, "w") as f:
-                f.write("1")
-        except Exception:
-            pass
-        play_sound(RECORD_START_TONE)
-        subprocess.run(
-            ["notify-send", "TARS FreeFall", "Escuchando... (Ctrl+Espacio para enviar)", "-t", "2000"],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            check=False,
-        )
-        subprocess.Popen(
-            ["arecord", "-D", "default", "-r", "16000", "-c", "1", "-f", "S16_LE", FREEFALL_VOICE_WAV],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
+    except Exception:
+        pass
+    play_sound(RECORD_END_TONE)
+    subprocess.run(["pkill", "-INT", "-f", "arecord.*freefall_voice.wav"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    time.sleep(0.05)
+    threading.Thread(target=process_freefall_voice, args=(FREEFALL_VOICE_WAV,), daemon=True).start()
 
 def process_chatgpt_transcription(wav_path=None):
     wav = wav_path or CHATGPT_VOICE_WAV
@@ -488,15 +499,11 @@ def trigger_single_action():
             send_ctrl_m()
 
 def on_press(key):
-    global _last_ff_hotkey_ts
     if key in (keyboard.Key.ctrl, keyboard.Key.ctrl_l, keyboard.Key.ctrl_r):
         _ctrl_held.add(key)
         return
     if key == keyboard.Key.space and _ctrl_held:
-        now = time.time()
-        if now - _last_ff_hotkey_ts >= 0.35:
-            _last_ff_hotkey_ts = now
-            threading.Thread(target=trigger_freefall_hotkey, daemon=True).start()
+        threading.Thread(target=start_freefall_ptt, daemon=True).start()
         return
 
     if not is_target_key(key):
@@ -572,6 +579,10 @@ def monitor_bluetooth_headsets():
 def on_release(key):
     if key in (keyboard.Key.ctrl, keyboard.Key.ctrl_l, keyboard.Key.ctrl_r):
         _ctrl_held.discard(key)
+        if not _ctrl_held and _ff_ptt_active:
+            threading.Thread(target=stop_freefall_ptt, daemon=True).start()
+    elif key == keyboard.Key.space and _ff_ptt_active:
+        threading.Thread(target=stop_freefall_ptt, daemon=True).start()
 
 
 def main():
