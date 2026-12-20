@@ -2530,3 +2530,23 @@ body {
     border-color: rgba(56, 189, 248, 0.75);
     color: #7dd3fc;
 }
+
+.freefall-drive-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 5px 10px;
+    border-radius: 999px;
+    font-size: 0.74rem;
+    font-weight: 700;
+    background: rgba(239, 68, 68, 0.24);
+    border: 1px solid rgba(239, 68, 68, 0.7);
+    color: #fca5a5;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.quick-nav-btn.freefall-active {
+    background: rgba(239, 68, 68, 0.25);
+    border-color: rgba(239, 68, 68, 0.75);
+    color: #fca5a5;
+}

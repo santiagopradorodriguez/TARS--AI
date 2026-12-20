@@ -2824,7 +2824,8 @@ async def handle_sync(request):
             "local_mode": get_connection_mode(),
             "active_pc": get_active_pc_info(),
             "permissions_preset": permissions_preset,
-            "antigravity_interactive": antigravity_interactive
+            "antigravity_interactive": antigravity_interactive,
+            "freefall_drive_enabled": get_freefall_drive_state().get("drive_enabled", False)
         })
 
     return web.json_response({
@@ -2841,7 +2842,8 @@ async def handle_sync(request):
         "local_mode": get_connection_mode(),
         "active_pc": get_active_pc_info(),
         "permissions_preset": permissions_preset,
-        "antigravity_interactive": antigravity_interactive
+        "antigravity_interactive": antigravity_interactive,
+        "freefall_drive_enabled": get_freefall_drive_state().get("drive_enabled", False)
     })
 
 
@@ -5235,6 +5237,71 @@ async def handle_antigravity_slash(request):
     except Exception as e:
         return web.json_response({"success": False, "error": str(e)}, status=500)
 
+
+FREEFALL_CONSENT_FILE = os.path.join(DEFAULT_CONFIG_DIR, "freefall_drive_consent.json")
+
+
+def get_freefall_drive_state():
+    try:
+        if not os.path.exists(FREEFALL_CONSENT_FILE):
+            return {"drive_enabled": False, "updated_at": 0.0, "source": "default"}
+        with open(FREEFALL_CONSENT_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        if not isinstance(data, dict):
+            return {"drive_enabled": False, "updated_at": 0.0, "source": "invalid"}
+        return {
+            "drive_enabled": data.get("drive_enabled") is True,
+            "updated_at": float(data.get("updated_at") or 0.0),
+            "source": str(data.get("source") or data.get("revoked_by") or ""),
+        }
+    except Exception:
+        return {"drive_enabled": False, "updated_at": 0.0, "source": "error"}
+
+
+def set_freefall_drive_state(enabled: bool, source: str = "tars_ui"):
+    os.makedirs(os.path.dirname(FREEFALL_CONSENT_FILE), exist_ok=True)
+    payload = {
+        "drive_enabled": bool(enabled),
+        "source": str(source),
+        "updated_at": time.time(),
+    }
+    tmp_path = FREEFALL_CONSENT_FILE + ".tmp"
+    with open(tmp_path, "w", encoding="utf-8") as f:
+        json.dump(payload, f, indent=2)
+        f.write("\n")
+    os.chmod(tmp_path, 0o600)
+    os.replace(tmp_path, FREEFALL_CONSENT_FILE)
+    return payload
+
+
+async def handle_get_freefall_status(request):
+    try:
+        st = get_freefall_drive_state()
+        return web.json_response({"ok": True, **st})
+    except Exception as e:
+        return web.json_response({"ok": False, "drive_enabled": False, "error": str(e)}, status=500)
+
+
+async def handle_set_freefall_mode(request):
+    try:
+        body = await request.json()
+        if not isinstance(body, dict):
+            body = {}
+        if "drive_enabled" in body:
+            enabled = bool(body.get("drive_enabled"))
+        elif "mode" in body:
+            mode_val = str(body.get("mode") or "").strip().lower()
+            if mode_val not in ("drive", "dry-run"):
+                return web.json_response({"success": False, "error": "Modo invalido (use drive o dry-run)"}, status=400)
+            enabled = mode_val == "drive"
+        else:
+            return web.json_response({"success": False, "error": "Falta drive_enabled o mode"}, status=400)
+        st = set_freefall_drive_state(enabled, source="tars_ui")
+        return web.json_response({"success": True, "mode": "drive" if st["drive_enabled"] else "dry-run", **st})
+    except Exception as e:
+        return web.json_response({"success": False, "error": str(e)}, status=500)
+
+
 NTFY_TOPIC = os.environ.get("TARS_NTFY_TOPIC", "").strip()
 NTFY_URL = os.environ.get("TARS_NTFY_URL", "https://ntfy.sh").rstrip("/")
 NTFY_TOKEN = os.environ.get("TARS_NTFY_TOKEN", "").strip()
@@ -6003,6 +6070,8 @@ def init_app():
     app.router.add_get("/api/antigravity/interactive", handle_get_antigravity_interactive)
     app.router.add_post("/api/antigravity/interactive/reply", handle_reply_antigravity_interactive)
     app.router.add_post("/api/antigravity/slash", handle_antigravity_slash)
+    app.router.add_get("/api/freefall/status", handle_get_freefall_status)
+    app.router.add_post("/api/freefall/mode", handle_set_freefall_mode)
     app.router.add_get("/api/cerebro", handle_get_cerebro)
     app.router.add_post("/api/cerebro", handle_set_cerebro)
     app.router.add_get("/api/opencode/permissions", handle_opencode_permissions)

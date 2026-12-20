@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#0f1117">
     <title>TARS Movil</title>
     <link rel="manifest" href="/manifest.json">
-    <link rel="stylesheet" href="/static/style.css?v=9.2">
+    <link rel="stylesheet" href="/static/style.css?v=9.3">
 </head>
 <body>
     <div class="app-container">
@@ -18,6 +18,9 @@
                     <span id="network-latency-badge" class="network-latency-badge" title="Latencia en tiempo real con TARS">-- ms</span>
                 </div>
                 <div class="header-top-actions">
+                    <button id="freefall-drive-pill" class="freefall-drive-pill hidden" type="button" title="FreeFall Drive activo - tocar para detener" aria-label="Detener FreeFall Drive">
+                        <span>Drive ON</span>
+                    </button>
                     <button id="voice-call-open-btn" class="voice-call-header-btn" title="Iniciar llamada de voz en tiempo real" aria-label="Llamada">
                         <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor">
                             <path d="M20.01 15.38c-1.23 0-2.42-.2-3.53-.56a.977.977 0 0 0-1.01.24l-1.57 1.97c-2.83-1.35-5.48-3.9-6.89-6.83l1.95-1.66c.27-.28.35-.67.24-1.02-.37-1.11-.56-2.3-.56-3.53 0-.54-.45-.99-.99-.99H4.19C3.65 3 3 3.24 3 3.99 3 13.28 10.73 21 20.01 21c.71 0 .99-.63.99-1.18v-3.45c0-.54-.45-.99-.99-.99z"/>
@@ -459,6 +462,14 @@
                         <span class="pc-sound-label">Escanear QR</span>
                     </button>
                 </div>
+                <div class="extras-section-title" style="margin-top: 14px;">Control de Pantalla (FreeFall)</div>
+                <div class="extras-opencode-box">
+                    <div class="extras-opencode-info">
+                        <strong>Modo Drive (Mouse y Teclado)</strong>
+                        <span>Autoriza a Antigravity a mover el mouse y escribir en la PC. Doble Esc detiene todo al instante.</span>
+                    </div>
+                    <button id="extra-freefall-toggle" class="quick-nav-btn" type="button">Dry-Run</button>
+                </div>
                 <div class="extras-section-title" style="margin-top: 14px;">Integracion Extra (Opcional)</div>
                 <div class="extras-opencode-box">
                     <div class="extras-opencode-info">
@@ -501,6 +512,6 @@
         </div>
     </div>
 
-    <script src="/static/app.js?v=9.2"></script>
+    <script src="/static/app.js?v=9.3"></script>
 </body>
 </html>

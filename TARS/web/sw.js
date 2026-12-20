@@ -1,9 +1,9 @@
-const CACHE_NAME = 'tars-shell-v9.2';
+const CACHE_NAME = 'tars-shell-v9.3';
 const PRECACHE_ASSETS = [
     '/',
-    '/static/style.css?v=9.2',
-    '/static/app.js?v=9.2',
-    '/static/voice_call_worklet.js?v=9.2',
+    '/static/style.css?v=9.3',
+    '/static/app.js?v=9.3',
+    '/static/voice_call_worklet.js?v=9.3',
     '/manifest.json',
     '/static/icon-192.png'
 ];

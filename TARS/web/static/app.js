@@ -2376,6 +2376,66 @@ if (extraOpenCodeToggle) {
 }
 applyOpenCodeExtraVisibility();
 
+// ===== CONTROL DE PANTALLA FREEFALL (DRIVE / DRY-RUN) =====
+const extraFreefallToggle = document.getElementById('extra-freefall-toggle');
+const freefallDrivePill = document.getElementById('freefall-drive-pill');
+let freefallDriveEnabled = false;
+
+function updateFreeFallUI(enabled) {
+    freefallDriveEnabled = Boolean(enabled);
+    if (extraFreefallToggle) {
+        extraFreefallToggle.innerText = freefallDriveEnabled ? 'Drive ON' : 'Dry-Run';
+        extraFreefallToggle.classList.toggle('freefall-active', freefallDriveEnabled);
+    }
+    if (freefallDrivePill) {
+        freefallDrivePill.classList.toggle('hidden', !freefallDriveEnabled);
+    }
+}
+
+async function setFreeFallDrive(enabled) {
+    try {
+        const resp = await fetch('/api/freefall/mode', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ drive_enabled: Boolean(enabled) })
+        });
+        const res = await resp.json();
+        if (res && res.success) {
+            updateFreeFallUI(Boolean(res.drive_enabled));
+            showWhatsAppToast(
+                'FreeFall Pantalla',
+                res.drive_enabled ? 'Modo Drive activo (doble Esc para detener)' : 'Modo seguro Dry-Run activo'
+            );
+        } else {
+            showWhatsAppToast('FreeFall', (res && res.error) ? res.error : 'No se pudo cambiar el modo');
+        }
+    } catch (e) {
+        showWhatsAppToast('FreeFall', 'Error comunicando con el servidor');
+    }
+}
+
+async function loadFreeFallStatus() {
+    try {
+        const resp = await fetch('/api/freefall/status');
+        const data = await resp.json();
+        if (data && data.ok) {
+            updateFreeFallUI(Boolean(data.drive_enabled));
+        }
+    } catch (e) {}
+}
+
+if (extraFreefallToggle) {
+    extraFreefallToggle.addEventListener('click', () => {
+        setFreeFallDrive(!freefallDriveEnabled);
+    });
+}
+if (freefallDrivePill) {
+    freefallDrivePill.addEventListener('click', () => {
+        setFreeFallDrive(false);
+    });
+}
+loadFreeFallStatus();
+
 // ===== CONTROL DE PERMISOS / TURBO ANTIGRAVITY =====
 const permissionsModeBtn = document.getElementById('permissions-mode-btn');
 const currentPermissionsTitle = document.getElementById('current-permissions-title');
@@ -3422,6 +3482,9 @@ async function syncWithAntigravity() {
         if (data.permissions_preset) {
             updatePermissionsUI(data.permissions_preset);
         }
+        if (typeof data.freefall_drive_enabled === 'boolean') {
+            updateFreeFallUI(data.freefall_drive_enabled);
+        }
         renderAntigravityInteractiveCard(data.antigravity_interactive || null);
 
         if (data.chat_changed) {
@@ -3764,7 +3827,7 @@ class VoiceCallClient {
 
         if (this.audioCtx.audioWorklet && typeof AudioWorkletNode !== 'undefined') {
             try {
-                await this.audioCtx.audioWorklet.addModule('/static/voice_call_worklet.js?v=9.2');
+                await this.audioCtx.audioWorklet.addModule('/static/voice_call_worklet.js?v=9.3');
 
                 const workletNode = new AudioWorkletNode(this.audioCtx, 'voice-call-pcm-processor');
                 workletNode.port.onmessage = (event) => {
