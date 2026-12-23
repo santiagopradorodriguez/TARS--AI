@@ -343,9 +343,14 @@ def _run_agy_helium(user_text, live=False):
     ]
     env = os.environ.copy()
     env.setdefault("DISPLAY", ":0")
+    local_bin = os.path.expanduser("~/.local/bin")
+    cur_path = env.get("PATH", "/usr/local/bin:/usr/bin:/bin")
+    if local_bin not in cur_path.split(":"):
+        env["PATH"] = f"{local_bin}:{cur_path}"
     proc = subprocess.Popen(
         cmd,
         env=env,
+        cwd=os.path.expanduser("~"),
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
@@ -392,6 +397,7 @@ def process_freefall_voice(wav_path):
             check=False,
         )
         rc, reply, err_txt = _run_agy_helium(text, live=live)
+        print(f"[TARS Helium] rc={rc} reply={reply[:120]!r} err={err_txt[:200]!r}", flush=True)
         if reply:
             clean_reply = " ".join(reply.replace("*", "").replace("`", "").split())[:320]
             _speak_tars(clean_reply)
