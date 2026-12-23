@@ -353,14 +353,14 @@ def _run_agy_helium(user_text, live=False):
     with _active_agy_lock:
         _active_agy_proc = proc
     try:
-        out, _ = proc.communicate(timeout=90)
-        return proc.returncode, (out or "").strip()
+        out, err = proc.communicate(timeout=90)
+        return proc.returncode, (out or "").strip(), (err or "").strip()
     except subprocess.TimeoutExpired:
         try:
             proc.kill()
         except Exception:
             pass
-        return -1, ""
+        return -1, "", "timeout"
     finally:
         with _active_agy_lock:
             if _active_agy_proc is proc:
@@ -391,11 +391,13 @@ def process_freefall_voice(wav_path):
             stderr=subprocess.DEVNULL,
             check=False,
         )
-        rc, reply = _run_agy_helium(text, live=live)
+        rc, reply, err_txt = _run_agy_helium(text, live=live)
         if reply:
             clean_reply = " ".join(reply.replace("*", "").replace("`", "").split())[:320]
             _speak_tars(clean_reply)
-        elif rc == 0:
+        elif "auto-denied" in err_txt.lower() or "permission" in err_txt.lower():
+            _speak_tars("No tuve permiso para controlar la pantalla.")
+        elif rc == 0 and not err_txt:
             _speak_tars("Ya hice tu tarea.")
         else:
             _speak_tars("Hubo un error al ejecutar la orden.")
