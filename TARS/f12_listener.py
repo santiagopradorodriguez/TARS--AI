@@ -27,10 +27,14 @@ FREEFALL_DICTATING_LOCK = ruta_runtime("freefall_dictating.lock")
 FREEFALL_VOICE_WAV = ruta_runtime("freefall_voice.wav")
 FREEFALL_CONSENT_FILE = os.path.join(os.path.dirname(STATE_FILE), "freefall_drive_consent.json")
 FREEFALL_BIN = os.path.expanduser("~/.local/bin/freefall-fast")
+AGY_BIN = os.path.expanduser("~/.local/bin/agy")
+AGY_MODEL = "Gemini Helium (Low)"
 
 _ctrl_held = set()
 _ff_ptt_active = False
 _ff_ptt_lock = threading.Lock()
+_active_agy_proc = None
+_active_agy_lock = threading.Lock()
 
 
 def _resolver_python_whisper() -> str:
@@ -199,9 +203,22 @@ def trigger_killswitch():
         except Exception:
             pass
         subprocess.run(["pkill", "-9", "-f", "arecord.*freefall_voice.wav"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    _stop_active_agy()
     subprocess.run(["pkill", "-f", "freefall.*run"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     set_mode("off")
     play_sound(CANCEL_TONE)
+
+
+def _stop_active_agy():
+    global _active_agy_proc
+    with _active_agy_lock:
+        proc = _active_agy_proc
+        _active_agy_proc = None
+    if proc is not None and proc.poll() is None:
+        try:
+            proc.terminate()
+        except Exception:
+            pass
 
 
 def is_freefall_drive_enabled():
@@ -294,6 +311,62 @@ def _speak_tars(text):
         print(f"[TARS FreeFall] Error TTS: {exc}", flush=True)
 
 
+def _run_agy_helium(user_text, live=False):
+    global _active_agy_proc
+    _stop_active_agy()
+    if live:
+        mode_note = (
+            "FreeFall Drive esta ACTIVADO. Si la orden requiere ver o controlar la pantalla, "
+            "usa freefall_observe, freefall_set_mode(mode='drive') y freefall_act de forma directa y rapida."
+        )
+    else:
+        mode_note = (
+            "FreeFall esta en modo seguro dry-run (no muevas mouse ni teclado real). "
+            "Puedes observar la pantalla con freefall_observe si hace falta."
+        )
+    prompt = (
+        f"{mode_note} "
+        "Responde en espanol en UNA sola frase corta y clara sin markdown ni emojis "
+        "confirmando lo que hiciste o si algo falto.\n\n"
+        f"Orden del usuario: {user_text}"
+    )
+    cmd = [
+        AGY_BIN,
+        "--model",
+        AGY_MODEL,
+        "--mode",
+        "auto",
+        "--disable-slash-commands",
+        "--output-format",
+        "text",
+        f"-p={prompt}",
+    ]
+    env = os.environ.copy()
+    env.setdefault("DISPLAY", ":0")
+    proc = subprocess.Popen(
+        cmd,
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    with _active_agy_lock:
+        _active_agy_proc = proc
+    try:
+        out, _ = proc.communicate(timeout=90)
+        return proc.returncode, (out or "").strip()
+    except subprocess.TimeoutExpired:
+        try:
+            proc.kill()
+        except Exception:
+            pass
+        return -1, ""
+    finally:
+        with _active_agy_lock:
+            if _active_agy_proc is proc:
+                _active_agy_proc = None
+
+
 def process_freefall_voice(wav_path):
     try:
         text = ""
@@ -302,21 +375,8 @@ def process_freefall_voice(wav_path):
         except Exception:
             text = ""
         if not text:
-            script = """
-import whisper, sys
-try:
-    model = whisper.load_model("tiny")
-    res = model.transcribe(sys.argv[1], language="es", fp16=False)
-    text = res.get("text", "").strip()
-    if text:
-        sys.stdout.write(text)
-except Exception:
-    pass
-"""
-            text = subprocess.check_output([PYTHON_WHISPER, "-c", script, wav_path], text=True).strip()
-        if not text:
             subprocess.run(
-                ["notify-send", "TARS FreeFall", "No se escucho ninguna orden", "-t", "2000"],
+                ["notify-send", "TARS (Helium Low)", "No se escucho ninguna orden", "-t", "2000"],
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
                 check=False,
@@ -324,45 +384,21 @@ except Exception:
             _speak_tars("No escuche ninguna orden.")
             return
         live = is_freefall_drive_enabled()
-        title = "TARS FreeFall (Drive)" if live else "TARS FreeFall (Dry-Run)"
+        title = "TARS Helium (Drive)" if live else "TARS Helium (Dry-Run)"
         subprocess.run(
             ["notify-send", title, text, "-t", "2500"],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             check=False,
         )
-        subprocess.run(["pkill", "-f", "freefall.*run"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        cmd = [FREEFALL_BIN, "run"]
-        cmd += ["--live", "--yes-live"] if live else ["--dry-run"]
-        cmd += ["--display", "0", "--text", text]
-        env = os.environ.copy()
-        env.setdefault("DISPLAY", ":0")
-        proc = subprocess.Popen(
-            cmd,
-            env=env,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-            bufsize=1,
-        )
-        spoke_any = False
-        last_result = ""
-        if proc.stdout is not None:
-            for raw_line in proc.stdout:
-                line = raw_line.strip()
-                if "] say:" in line:
-                    msg = line.split("] say:", 1)[1].strip().strip('"')
-                    if msg:
-                        spoke_any = True
-                        _speak_tars(msg)
-                elif "] result:" in line:
-                    last_result = line.split("] result:", 1)[1].strip()
-        proc.wait(timeout=5)
-        if not spoke_any:
-            if last_result and "error" in last_result.lower():
-                _speak_tars("Hubo un error al ejecutar la orden.")
-            else:
-                _speak_tars("Ya hice tu tarea.")
+        rc, reply = _run_agy_helium(text, live=live)
+        if reply:
+            clean_reply = " ".join(reply.replace("*", "").replace("`", "").split())[:320]
+            _speak_tars(clean_reply)
+        elif rc == 0:
+            _speak_tars("Ya hice tu tarea.")
+        else:
+            _speak_tars("Hubo un error al ejecutar la orden.")
     except Exception:
         _speak_tars("Hubo un error al ejecutar la orden.")
 
@@ -379,9 +415,9 @@ def start_freefall_ptt():
             f.write("1")
     except Exception:
         pass
-    play_sound(RECORD_START_TONE)
+    play_sound(CHIME_FILE, fallback=RECORD_START_TONE)
     subprocess.run(
-        ["notify-send", "TARS FreeFall", "Escuchando... (suelta Ctrl+Espacio para enviar)", "-t", "1800"],
+        ["notify-send", "TARS (Helium Low)", "Escuchando... (suelta Ctrl+Espacio para enviar)", "-t", "1800"],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
         check=False,
