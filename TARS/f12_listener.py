@@ -296,6 +296,18 @@ def _speak_tars(text):
     if not clean:
         return
     try:
+        if os.path.exists(STATE_FILE):
+            with open(STATE_FILE, "r", encoding="utf-8") as f:
+                sdata = json.load(f)
+            if isinstance(sdata, dict) and (
+                sdata.get("pc_audio_muted") is True
+                or sdata.get("mute_pc_audio") is True
+                or int(sdata.get("pc_voice_volume", 100)) <= 0
+            ):
+                return
+    except Exception:
+        pass
+    try:
         wav_file = ruta_runtime("freefall_tts_reply.wav")
         from tars_voice_engine import synthesize_speech
 

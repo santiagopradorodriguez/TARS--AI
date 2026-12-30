@@ -129,6 +129,58 @@ def save_freefall_drive(enabled):
         pass
 
 
+def get_pc_voice_muted():
+    try:
+        data = cargar_estado()
+        return bool(data.get("pc_audio_muted", False))
+    except Exception:
+        return False
+
+
+def save_pc_voice_muted(muted):
+    try:
+        muted = bool(muted)
+        guardar_llave_estado("pc_audio_muted", muted)
+        if muted:
+            stop_all_speech()
+        msg = "Voz en PC silenciada" if muted else "Voz en PC activada"
+        subprocess.run(
+            ["notify-send", "TARS", msg, "-t", "2000"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+    except Exception:
+        pass
+
+
+def get_pc_voice_volume():
+    try:
+        vol = int(cargar_estado().get("pc_voice_volume", 100))
+        return max(0, min(100, vol))
+    except Exception:
+        return 100
+
+
+def save_pc_voice_volume(volume):
+    try:
+        vol = max(0, min(100, int(volume)))
+        guardar_llave_estado("pc_voice_volume", vol)
+        if vol == 0:
+            guardar_llave_estado("pc_audio_muted", True)
+            stop_all_speech()
+        elif get_pc_voice_muted():
+            guardar_llave_estado("pc_audio_muted", False)
+        subprocess.run(
+            ["notify-send", "TARS", f"Volumen de voz en PC: {vol}%", "-t", "2000"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+    except Exception:
+        pass
+
+
 def get_voice():
     try:
         if os.path.exists(STATE_FILE):
@@ -236,6 +288,8 @@ class TarsTrayApp:
         self.current_voice = get_voice()
         self.current_brain = get_brain()
         self.current_freefall_drive = get_freefall_drive()
+        self.current_voice_muted = get_pc_voice_muted()
+        self.current_voice_volume = get_pc_voice_volume()
 
         # Estado del servicio OpenCode: se consulta en un hilo para no
         # trabar la interfaz con el chequeo de puerto.
@@ -307,6 +361,24 @@ class TarsTrayApp:
         self.voice_menu.addAction(self.action_voice_puck)
 
         self.update_voice_display(self.current_voice)
+
+        # Control directo de Silencio y Volumen de Voz en PC
+        self.action_voice_mute = QAction("Voz en PC: Activada", self.menu, checkable=True)
+        self.action_voice_mute.triggered.connect(self.toggle_pc_voice_mute)
+        self.menu.addAction(self.action_voice_mute)
+
+        self.volume_menu = self.menu.addMenu("Volumen de Voz en PC")
+        self.volume_group = QActionGroup(self.volume_menu)
+        self.volume_actions = {}
+        for vol_pct in (100, 75, 50, 25, 0):
+            label = "Silenciado (0%)" if vol_pct == 0 else f"{vol_pct}%"
+            act = QAction(label, self.volume_menu, checkable=True)
+            act.triggered.connect(lambda checked=False, v=vol_pct: self.switch_pc_voice_volume(v))
+            self.volume_group.addAction(act)
+            self.volume_menu.addAction(act)
+            self.volume_actions[vol_pct] = act
+
+        self.update_pc_voice_audio_display(self.current_voice_muted, self.current_voice_volume)
 
         self.menu.addSeparator()
 
@@ -387,6 +459,37 @@ class TarsTrayApp:
         )
         self.action_freefall_drive.blockSignals(False)
 
+    def toggle_pc_voice_mute(self, checked):
+        muted = bool(checked)
+        self.current_voice_muted = muted
+        save_pc_voice_muted(muted)
+        self.update_pc_voice_audio_display(muted, self.current_voice_volume)
+        self.update_display(self.current_mode)
+
+    def switch_pc_voice_volume(self, vol_pct):
+        vol_pct = max(0, min(100, int(vol_pct)))
+        self.current_voice_volume = vol_pct
+        self.current_voice_muted = (vol_pct == 0)
+        save_pc_voice_volume(vol_pct)
+        self.update_pc_voice_audio_display(self.current_voice_muted, vol_pct)
+        self.update_display(self.current_mode)
+
+    def update_pc_voice_audio_display(self, muted, volume):
+        muted = bool(muted)
+        volume = max(0, min(100, int(volume)))
+        self.action_voice_mute.blockSignals(True)
+        self.action_voice_mute.setChecked(muted)
+        self.action_voice_mute.setText(
+            "Voz en PC: Silenciada (clic para activar)"
+            if muted
+            else f"Voz en PC: {volume}% (clic para silenciar)"
+        )
+        self.action_voice_mute.blockSignals(False)
+        for v, act in self.volume_actions.items():
+            act.blockSignals(True)
+            act.setChecked((muted and v == 0) or (not muted and v == volume))
+            act.blockSignals(False)
+
     def switch_voice(self, new_voice):
         if self.current_voice != new_voice:
             self.current_voice = new_voice
@@ -460,6 +563,10 @@ class TarsTrayApp:
             tooltip = "TARS: Apagado (Micrófono cerrado)"
             self.action_off.setChecked(True)
 
+        if self.current_voice_muted or self.current_voice_volume == 0:
+            tooltip += " | Voz PC Silenciada"
+        elif self.current_voice_volume < 100:
+            tooltip += f" | Voz PC {self.current_voice_volume}%"
         if self.current_freefall_drive:
             tooltip += " | FreeFall Drive ON"
         if os.path.exists(icon_path):
@@ -482,6 +589,14 @@ class TarsTrayApp:
         if disk_voice != self.current_voice:
             self.current_voice = disk_voice
             self.update_voice_display(disk_voice)
+
+        disk_muted = get_pc_voice_muted()
+        disk_vol = get_pc_voice_volume()
+        if disk_muted != self.current_voice_muted or disk_vol != self.current_voice_volume:
+            self.current_voice_muted = disk_muted
+            self.current_voice_volume = disk_vol
+            self.update_pc_voice_audio_display(disk_muted, disk_vol)
+            self.update_display(self.current_mode)
 
         disk_brain = get_brain()
         if disk_brain != self.current_brain:
