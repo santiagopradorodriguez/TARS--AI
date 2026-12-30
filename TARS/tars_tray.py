@@ -5,9 +5,20 @@ import json
 import time
 import threading
 import subprocess
-from PyQt5.QtWidgets import QApplication, QSystemTrayIcon, QMenu, QAction, QActionGroup
+from PyQt5.QtWidgets import (
+    QApplication,
+    QSystemTrayIcon,
+    QMenu,
+    QAction,
+    QActionGroup,
+    QWidget,
+    QWidgetAction,
+    QHBoxLayout,
+    QLabel,
+    QSlider,
+)
 from PyQt5.QtGui import QIcon, QCursor
-from PyQt5.QtCore import QTimer
+from PyQt5.QtCore import QTimer, Qt
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 if BASE_DIR not in sys.path:
@@ -162,7 +173,7 @@ def get_pc_voice_volume():
         return 100
 
 
-def save_pc_voice_volume(volume):
+def save_pc_voice_volume(volume, notify=True):
     try:
         vol = max(0, min(100, int(volume)))
         guardar_llave_estado("pc_voice_volume", vol)
@@ -171,12 +182,13 @@ def save_pc_voice_volume(volume):
             stop_all_speech()
         elif get_pc_voice_muted():
             guardar_llave_estado("pc_audio_muted", False)
-        subprocess.run(
-            ["notify-send", "TARS", f"Volumen de voz en PC: {vol}%", "-t", "2000"],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            check=False,
-        )
+        if notify:
+            subprocess.run(
+                ["notify-send", "TARS", f"Volumen de voz en PC: {vol}%", "-t", "1800"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=False,
+            )
     except Exception:
         pass
 
@@ -362,21 +374,32 @@ class TarsTrayApp:
 
         self.update_voice_display(self.current_voice)
 
-        # Control directo de Silencio y Volumen de Voz en PC
+        # Control directo de Silencio y Barra de Volumen (0-100%) de Voz en PC
         self.action_voice_mute = QAction("Voz en PC: Activada", self.menu, checkable=True)
         self.action_voice_mute.triggered.connect(self.toggle_pc_voice_mute)
         self.menu.addAction(self.action_voice_mute)
 
-        self.volume_menu = self.menu.addMenu("Volumen de Voz en PC")
-        self.volume_group = QActionGroup(self.volume_menu)
-        self.volume_actions = {}
-        for vol_pct in (100, 75, 50, 25, 0):
-            label = "Silenciado (0%)" if vol_pct == 0 else f"{vol_pct}%"
-            act = QAction(label, self.volume_menu, checkable=True)
-            act.triggered.connect(lambda checked=False, v=vol_pct: self.switch_pc_voice_volume(v))
-            self.volume_group.addAction(act)
-            self.volume_menu.addAction(act)
-            self.volume_actions[vol_pct] = act
+        vol_widget = QWidget(self.menu)
+        vol_layout = QHBoxLayout(vol_widget)
+        vol_layout.setContentsMargins(14, 4, 14, 6)
+        vol_layout.setSpacing(8)
+        self.volume_label = QLabel(f"{self.current_voice_volume}%", vol_widget)
+        self.volume_label.setMinimumWidth(36)
+        self.volume_slider = QSlider(Qt.Horizontal, vol_widget)
+        self.volume_slider.setRange(0, 100)
+        self.volume_slider.setSingleStep(5)
+        self.volume_slider.setPageStep(10)
+        self.volume_slider.setMinimumWidth(140)
+        self.volume_slider.setValue(0 if self.current_voice_muted else self.current_voice_volume)
+        self.volume_slider.valueChanged.connect(self.on_volume_slider_changed)
+        self.volume_slider.sliderReleased.connect(self.on_volume_slider_released)
+        vol_layout.addWidget(QLabel("Vol:", vol_widget))
+        vol_layout.addWidget(self.volume_slider)
+        vol_layout.addWidget(self.volume_label)
+
+        self.volume_widget_action = QWidgetAction(self.menu)
+        self.volume_widget_action.setDefaultWidget(vol_widget)
+        self.menu.addAction(self.volume_widget_action)
 
         self.update_pc_voice_audio_display(self.current_voice_muted, self.current_voice_volume)
 
@@ -474,7 +497,19 @@ class TarsTrayApp:
         self.update_pc_voice_audio_display(self.current_voice_muted, vol_pct)
         self.update_display(self.current_mode)
 
-    def update_pc_voice_audio_display(self, muted, volume):
+    def on_volume_slider_changed(self, value):
+        vol_pct = max(0, min(100, int(value)))
+        self.current_voice_volume = vol_pct
+        self.current_voice_muted = (vol_pct == 0)
+        save_pc_voice_volume(vol_pct, notify=False)
+        self.update_pc_voice_audio_display(self.current_voice_muted, vol_pct, update_slider=False)
+        self.update_display(self.current_mode)
+
+    def on_volume_slider_released(self):
+        vol_pct = int(self.volume_slider.value())
+        save_pc_voice_volume(vol_pct, notify=True)
+
+    def update_pc_voice_audio_display(self, muted, volume, update_slider=True):
         muted = bool(muted)
         volume = max(0, min(100, int(volume)))
         self.action_voice_mute.blockSignals(True)
@@ -485,10 +520,12 @@ class TarsTrayApp:
             else f"Voz en PC: {volume}% (clic para silenciar)"
         )
         self.action_voice_mute.blockSignals(False)
-        for v, act in self.volume_actions.items():
-            act.blockSignals(True)
-            act.setChecked((muted and v == 0) or (not muted and v == volume))
-            act.blockSignals(False)
+        display_vol = 0 if muted else volume
+        self.volume_label.setText(f"{display_vol}%")
+        if update_slider and hasattr(self, "volume_slider") and not self.volume_slider.isSliderDown():
+            self.volume_slider.blockSignals(True)
+            self.volume_slider.setValue(display_vol)
+            self.volume_slider.blockSignals(False)
 
     def switch_voice(self, new_voice):
         if self.current_voice != new_voice:
