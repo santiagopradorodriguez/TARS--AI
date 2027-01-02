@@ -13,7 +13,7 @@
             android:id="@+id/btnScanQr"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Escanear Codigo QR de la PC"
+            android:text="@string/btn_scan_qr"
             android:textAllCaps="false"
             android:layout_marginBottom="14dp" />
 
@@ -51,7 +51,7 @@
                 style="@style/Widget.MaterialComponents.Button.OutlinedButton"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Escanear Red Wi-Fi"
+                android:text="@string/btn_scan_lan"
                 android:textSize="12sp"
                 android:textAllCaps="false" />
 

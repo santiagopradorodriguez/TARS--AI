@@ -52,13 +52,35 @@ except ImportError as exc:
             return {}
 
     def guardar_llave_estado(clave, valor):
+        tmp_path = None
         try:
             datos = cargar_estado()
             datos[clave] = valor
-            with open(ruta_estado(), "w", encoding="utf-8") as archivo:
-                json.dump(datos, archivo)
+            ruta = ruta_estado()
+            os.makedirs(os.path.dirname(ruta), exist_ok=True)
+            tmp_path = f"{ruta}.{os.getpid()}.tmp"
+            fd = os.open(tmp_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as archivo:
+                    json.dump(datos, archivo)
+            except Exception:
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
+                raise
+            try:
+                os.chmod(tmp_path, 0o600)
+            except OSError:
+                pass
+            os.replace(tmp_path, ruta)
             return True
         except Exception:
+            if tmp_path and os.path.exists(tmp_path):
+                try:
+                    os.remove(tmp_path)
+                except OSError:
+                    pass
             return False
 
     def recurso_tars(nombre, extra=()):
@@ -100,6 +122,38 @@ CEREBROS = ("opencode", "antigravity")
 INTERVALO_ESTADO_SERVICIO = 6
 
 
+def _notify_async(title, msg, timeout_ms=2000):
+    def _worker():
+        try:
+            subprocess.run(
+                ["notify-send", title, msg, "-t", str(int(timeout_ms))],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=False,
+                timeout=3,
+            )
+        except Exception:
+            pass
+    threading.Thread(target=_worker, name="tars-notify", daemon=True).start()
+
+
+def _play_sound_async(path):
+    if not path or not os.path.exists(path):
+        return
+    def _worker():
+        try:
+            subprocess.run(
+                ["paplay", path],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=False,
+                timeout=10,
+            )
+        except Exception:
+            pass
+    threading.Thread(target=_worker, name="tars-sound", daemon=True).start()
+
+
 def get_freefall_drive():
     try:
         if not os.path.exists(FREEFALL_CONSENT_FILE):
@@ -112,6 +166,7 @@ def get_freefall_drive():
 
 
 def save_freefall_drive(enabled):
+    tmp_path = None
     try:
         os.makedirs(os.path.dirname(FREEFALL_CONSENT_FILE), exist_ok=True)
         payload = {
@@ -119,25 +174,35 @@ def save_freefall_drive(enabled):
             "source": "tars_tray",
             "updated_at": time.time(),
         }
-        tmp_path = FREEFALL_CONSENT_FILE + ".tmp"
-        with open(tmp_path, "w", encoding="utf-8") as f:
-            json.dump(payload, f, indent=2)
-            f.write("\n")
-        os.chmod(tmp_path, 0o600)
+        tmp_path = f"{FREEFALL_CONSENT_FILE}.{os.getpid()}.tmp"
+        fd = os.open(tmp_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(payload, f, indent=2)
+                f.write("\n")
+        except Exception:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+            raise
+        try:
+            os.chmod(tmp_path, 0o600)
+        except OSError:
+            pass
         os.replace(tmp_path, FREEFALL_CONSENT_FILE)
         msg = (
             "Control de pantalla ACTIVO (doble Esc para detener)"
             if enabled
             else "Control de pantalla en modo seguro (Dry-Run)"
         )
-        subprocess.run(
-            ["notify-send", "TARS FreeFall", msg, "-t", "2500"],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            check=False,
-        )
+        _notify_async("TARS FreeFall", msg, 2500)
     except Exception:
-        pass
+        if tmp_path and os.path.exists(tmp_path):
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
 
 
 def get_pc_voice_muted():
@@ -155,12 +220,7 @@ def save_pc_voice_muted(muted):
         if muted:
             stop_all_speech()
         msg = "Voz en PC silenciada" if muted else "Voz en PC activada"
-        subprocess.run(
-            ["notify-send", "TARS", msg, "-t", "2000"],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            check=False,
-        )
+        _notify_async("TARS", msg, 2000)
     except Exception:
         pass
 
@@ -183,37 +243,22 @@ def save_pc_voice_volume(volume, notify=True):
         elif get_pc_voice_muted():
             guardar_llave_estado("pc_audio_muted", False)
         if notify:
-            subprocess.run(
-                ["notify-send", "TARS", f"Volumen de voz en PC: {vol}%", "-t", "1800"],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                check=False,
-            )
+            _notify_async("TARS", f"Volumen de voz en PC: {vol}%", 1800)
     except Exception:
         pass
 
 
 def get_voice():
     try:
-        if os.path.exists(STATE_FILE):
-            with open(STATE_FILE, "r") as f:
-                data = json.load(f)
-                return data.get("voice", "edge")
+        return cargar_estado().get("voice", "edge")
     except Exception:
-        pass
-    return "edge"
+        return "edge"
 
 def save_voice(voice):
     try:
-        data = {}
-        if os.path.exists(STATE_FILE):
-            with open(STATE_FILE, "r") as f:
-                data = json.load(f)
-        data["voice"] = voice
-        with open(STATE_FILE, "w") as f:
-            json.dump(data, f)
+        guardar_llave_estado("voice", voice)
         msg = "Voz Clásica (Tomás)" if voice == "edge" else "Voz Neuronal (Puck)"
-        subprocess.run(["notify-send", "TARS", f"Voz seleccionada: {msg}", "-t", "2000"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+        _notify_async("TARS", f"Voz seleccionada: {msg}", 2000)
     except Exception:
         pass
 
@@ -233,24 +278,21 @@ def save_brain(brain):
     if not guardar_llave_estado("cerebro", brain):
         return False
     nombre = NOMBRE_CEREBRO.get(brain, brain)
-    subprocess.run(["notify-send", "TARS", f"Cerebro seleccionado: {nombre}", "-t", "2000"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+    _notify_async("TARS", f"Cerebro seleccionado: {nombre}", 2000)
     return True
 
 def get_mode():
     try:
-        if os.path.exists(STATE_FILE):
-            with open(STATE_FILE, "r") as f:
-                data = json.load(f)
-                return data.get("mode", "auto")
+        return cargar_estado().get("mode", "auto")
     except Exception:
-        pass
-    return "auto"
+        return "auto"
 
 def stop_all_speech():
-    subprocess.run(["pkill", "-9", "-f", "paplay.*antigravity_response"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    subprocess.run(["pkill", "-9", "-f", "paplay.*wa_msg"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    subprocess.run(["pkill", "-9", "-f", "ffplay.*antigravity_response"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    subprocess.run(["pkill", "-9", "-f", "tars_player.py"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    for pat in ("paplay.*antigravity_response", "paplay.*wa_msg", "ffplay.*antigravity_response", "tars_player.py"):
+        try:
+            subprocess.run(["pkill", "-9", "-f", pat], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2)
+        except Exception:
+            pass
     try:
         from tars_rutas import ruta_runtime
         for lk in (ruta_runtime("tars_speaking.lock"), ruta_runtime("tars_dictating.lock")):
@@ -261,13 +303,7 @@ def stop_all_speech():
 
 def save_mode(mode):
     try:
-        data = {}
-        if os.path.exists(STATE_FILE):
-            with open(STATE_FILE, "r") as f:
-                data = json.load(f)
-        data["mode"] = mode
-        with open(STATE_FILE, "w") as f:
-            json.dump(data, f)
+        guardar_llave_estado("mode", mode)
     except Exception:
         pass
         
@@ -285,10 +321,8 @@ def save_mode(mode):
         sound = CANCEL_TONE
         msg = "Modo: Rojo - Silencio Total"
 
-    subprocess.run(["notify-send", "TARS", msg, "-t", "2000"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
-
-    if sound and os.path.exists(sound):
-        subprocess.Popen(["paplay", sound], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    _notify_async("TARS", msg, 2000)
+    _play_sound_async(sound)
 
 class TarsTrayApp:
     def __init__(self):
@@ -458,7 +492,8 @@ class TarsTrayApp:
             subprocess.run(
                 ["systemctl", "--user", "stop", "--no-block", "tars-wake-word.service", "antigravity-f12.service", "tars-tray.service"],
                 stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL
+                stderr=subprocess.DEVNULL,
+                timeout=5,
             )
         except Exception:
             pass
@@ -611,7 +646,8 @@ class TarsTrayApp:
         self.tray.setToolTip(tooltip)
 
     def check_state_sync(self):
-        disk_mode = get_mode()
+        state = cargar_estado()
+        disk_mode = state.get("mode", "auto")
         if disk_mode != self.current_mode:
             self.current_mode = disk_mode
             self.update_display(disk_mode)
@@ -622,20 +658,24 @@ class TarsTrayApp:
             self.update_freefall_display(disk_ff)
             self.update_display(self.current_mode)
 
-        disk_voice = get_voice()
+        disk_voice = state.get("voice", "edge")
         if disk_voice != self.current_voice:
             self.current_voice = disk_voice
             self.update_voice_display(disk_voice)
 
-        disk_muted = get_pc_voice_muted()
-        disk_vol = get_pc_voice_volume()
+        disk_muted = bool(state.get("pc_audio_muted", False))
+        try:
+            disk_vol = max(0, min(100, int(state.get("pc_voice_volume", 100))))
+        except Exception:
+            disk_vol = 100
         if disk_muted != self.current_voice_muted or disk_vol != self.current_voice_volume:
             self.current_voice_muted = disk_muted
             self.current_voice_volume = disk_vol
             self.update_pc_voice_audio_display(disk_muted, disk_vol)
             self.update_display(self.current_mode)
 
-        disk_brain = get_brain()
+        raw_brain = state.get("cerebro", "opencode")
+        disk_brain = raw_brain if raw_brain in CEREBROS else "opencode"
         if disk_brain != self.current_brain:
             self.current_brain = disk_brain
             self.update_brain_display(disk_brain)

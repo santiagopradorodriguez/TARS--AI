@@ -87,18 +87,39 @@ def cargar_estado() -> dict:
 
 def guardar_llave_estado(clave: str, valor) -> bool:
     """
-    Escribe una llave del estado compartido preservando el resto, igual que
-    save_voice y save_mode del tray.
+    Escribe una llave del estado compartido preservando el resto de forma
+    atomica y con permisos 0600, evitando corrupcion entre procesos.
     """
+    tmp_path = None
     try:
         datos = cargar_estado()
         datos[clave] = valor
         ruta = ruta_estado()
-        os.makedirs(os.path.dirname(ruta), exist_ok=True)
-        with open(ruta, "w", encoding="utf-8") as archivo:
-            json.dump(datos, archivo)
+        carpeta = os.path.dirname(ruta)
+        os.makedirs(carpeta, exist_ok=True)
+        tmp_path = f"{ruta}.{os.getpid()}.tmp"
+        fd = os.open(tmp_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as archivo:
+                json.dump(datos, archivo)
+        except Exception:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+            raise
+        try:
+            os.chmod(tmp_path, 0o600)
+        except OSError:
+            pass
+        os.replace(tmp_path, ruta)
         return True
     except Exception:
+        if tmp_path and os.path.exists(tmp_path):
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
         return False
 
 

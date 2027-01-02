@@ -1,9 +1,9 @@
-const CACHE_NAME = 'tars-shell-v9.3';
+const CACHE_NAME = 'tars-shell-v9.4';
 const PRECACHE_ASSETS = [
     '/',
-    '/static/style.css?v=9.3',
-    '/static/app.js?v=9.3',
-    '/static/voice_call_worklet.js?v=9.3',
+    '/static/style.css?v=9.4',
+    '/static/app.js?v=9.4',
+    '/static/voice_call_worklet.js?v=9.4',
     '/manifest.json',
     '/static/icon-192.png'
 ];
@@ -44,17 +44,19 @@ self.addEventListener('fetch', (event) => {
         event.respondWith(
             fetch(event.request)
                 .then((response) => {
-                    if (response && response.status === 200) {
+                    if (response && response.status === 200 && response.type === 'basic') {
                         const copy = response.clone();
-                        caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+                        caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy)).catch(() => {});
                     }
                     return response;
                 })
                 .catch(async () => {
                     const cached = await caches.match(event.request);
                     if (cached) return cached;
-                    const indexCached = await caches.match('/');
-                    if (indexCached) return indexCached;
+                    if (event.request.mode === 'navigate') {
+                        const indexCached = await caches.match('/');
+                        if (indexCached) return indexCached;
+                    }
                     return new Response('Offline', { status: 503, statusText: 'Offline' });
                 })
         );

@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#06090f">
+  <title>Politica de Privacidad / Privacy Policy — TARS AI</title>
+  <meta name="description" content="Politica de Privacidad oficial de TARS AI (Android y PWA) en Espanol e Ingles. Arquitectura self-hosted local-first, cero analitica de terceros, permisos transparentes y eliminacion total de datos.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap">
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Saltar al contenido / Skip to content</a>
+  <div class="grid-backdrop" aria-hidden="true"></div>
+
+  <header class="site-header">
+    <div class="container nav-inner">
+      <a class="brand" href="index.html" aria-label="Volver a TARS AI Inicio">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="4" y="3" width="4" height="18" rx="1" stroke="#22d3ee"></rect>
+            <rect x="10" y="3" width="4" height="18" rx="1" stroke="#34d399"></rect>
+            <rect x="16" y="3" width="4" height="18" rx="1" stroke="#22d3ee"></rect>
+            <line x1="6" y1="8" x2="6" y2="11" stroke="#f1f5f9"></line>
+            <line x1="12" y1="13" x2="12" y2="16" stroke="#f1f5f9"></line>
+            <line x1="18" y1="8" x2="18" y2="11" stroke="#f1f5f9"></line>
+          </svg>
+        </span>
+        <span class="brand-text">
+          <span class="brand-name">TARS AI</span>
+          <span class="brand-sub">Privacy Policy</span>
+        </span>
+      </a>
+
+      <button id="nav-toggle" class="nav-toggle" type="button" aria-label="Abrir menu de navegacion" aria-expanded="false" aria-controls="primary-nav">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <line x1="4" y1="7" x2="20" y2="7"></line>
+          <line x1="4" y1="12" x2="20" y2="12"></line>
+          <line x1="4" y1="17" x2="20" y2="17"></line>
+        </svg>
+      </button>
+
+      <nav id="primary-nav" class="nav-links" aria-label="Navegacion principal">
+        <a class="nav-link" href="index.html#features">Features</a>
+        <a class="nav-link" href="index.html#architecture">Architecture</a>
+        <a class="nav-link" href="index.html#install">Install</a>
+        <a class="nav-link" href="index.html#security">Security</a>
+        <a class="nav-link is-active" href="privacy.html">Privacy</a>
+        <a class="nav-link nav-link-github" href="https://github.com/santiagopradorodriguez/TARS--AI" target="_blank" rel="noopener noreferrer">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
+            <path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2z"></path>
+          </svg>
+          <span>GitHub</span>
+        </a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main-content">
+    <section class="policy-hero">
+      <div class="container">
+        <div class="eyebrow">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span>Google Play Store Compliant · Self-Hosted Local-First</span>
+        </div>
+        <h1>Politica de Privacidad / Privacy Policy</h1>
+        <div class="policy-meta">
+          <span>App: TARS Assistant (com.tars.assistant)</span>
+          <span>Developer: Santiago Prado Rodriguez</span>
+          <span>Last Updated: 2026-01-01</span>
+        </div>
+
+        <div class="lang-switcher" role="group" aria-label="Seleccionar idioma de la politica">
+          <button class="lang-pill is-active" type="button" data-lang-view="all" aria-pressed="true">Espanol + English</button>
+          <button class="lang-pill" type="button" data-lang-view="es" aria-pressed="false">Solo Espanol (#es)</button>
+          <button class="lang-pill" type="button" data-lang-view="en" aria-pressed="false">English Only (#en)</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="policy-content">
+      <div class="container">
+        <article id="es" class="policy-doc" lang="es">
+          <div class="policy-doc-header">
+            <h2>Politica de Privacidad — TARS AI</h2>
+            <span class="policy-lang-tag">Espanol (ES)</span>
+          </div>
+
+          <div class="policy-callout">
+            <strong>Resumen ejecutivo:</strong> TARS AI es una aplicacion cliente auto-hospedada (<em>self-hosted</em> y <em>local-first</em>). El desarrollador no opera servidores centrales, no recopila datos personales, no incluye analitica ni publicidad y nunca tiene acceso a tus conversaciones, audio o archivos.
+          </div>
+
+          <h3>1. Arquitectura Auto-Hospedada (Self-Hosted y Local-First)</h3>
+          <p>
+            TARS Assistant (aplicacion Android y PWA) funciona exclusivamente como cliente de control remoto para el servidor TARS instalado por el propio usuario en su PC Linux. Toda la comunicacion (mensajes de texto, comandos de voz, archivos adjuntos y estado de sesiones de Antigravity IDE) viaja directamente desde tu dispositivo movil hacia tu propia computadora mediante conexiones cifradas <code>HTTPS</code> y <code>WSS</code> a traves de tu red local (LAN) o tu red privada virtual (Tailscale).
+          </p>
+          <p>
+            Ningun contenido procesado por la aplicacion es enviado, almacenado ni inspeccionado por servidores pertenecientes al desarrollador.
+          </p>
+
+          <h3>2. Cero Analitica, Rastreo o Publicidad de Terceros</h3>
+          <ul>
+            <li>La aplicacion <strong>no</strong> recopila datos de uso, telemetria, diagnosticos remotos ni identificadores publicitarios.</li>
+            <li>La aplicacion <strong>no</strong> integra SDKs de terceros de analitica, seguimiento o anuncios (sin Firebase Analytics, sin Google Analytics, sin Crashlytics, sin redes publicitarias).</li>
+            <li>El desarrollador <strong>no</strong> vende, alquila ni comparte datos de usuarios con terceros bajo ninguna circunstancia.</li>
+          </ul>
+
+          <h3>3. Permisos de Android Utilizados y su Finalidad</h3>
+          <p>TARS solicita unicamente los permisos estrictamente necesarios para sus funciones principales:</p>
+          <div class="policy-table-wrap">
+            <table class="policy-table">
+              <thead>
+                <tr>
+                  <th>Permiso</th>
+                  <th>Finalidad exacta</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>RECORD_AUDIO</code><br><code>MODIFY_AUDIO_SETTINGS</code></td>
+                  <td>Captura tu voz unicamente cuando inicias de forma activa un dictado o una llamada de voz bidireccional hacia tu propio PC Linux, y permite alternar la salida entre altavoz, auricular o Bluetooth. Nunca graba audio en segundo plano sin tu accion explicita.</td>
+                </tr>
+                <tr>
+                  <td><code>CAMERA</code></td>
+                  <td>Utilizado exclusivamente para escanear el codigo QR de emparejamiento generado por tu servidor TARS local (host, token y huella TLS) o para adjuntar una foto elegida manualmente por ti. No se activa en segundo plano ni almacena imagenes en servidores externos.</td>
+                </tr>
+                <tr>
+                  <td><code>POST_NOTIFICATIONS</code><br><code>VIBRATE</code></td>
+                  <td>Muestra alertas en tiempo real de respuestas enviadas por tu propio PC y la notificacion visible requerida mientras el servicio de sincronizacion o llamada esta activo.</td>
+                </tr>
+                <tr>
+                  <td><code>FOREGROUND_SERVICE</code><br><code>FOREGROUND_SERVICE_DATA_SYNC</code><br><code>FOREGROUND_SERVICE_MICROPHONE</code><br><code>WAKE_LOCK</code></td>
+                  <td>Mantiene estable la conexion cifrada con tu servidor local y las llamadas de voz activas cuando apagas la pantalla o cambias de aplicacion, siempre mediante una notificacion persistente visible y controlable por el usuario.</td>
+                </tr>
+                <tr>
+                  <td><code>INTERNET</code><br><code>ACCESS_NETWORK_STATE</code></td>
+                  <td>Permite conectarse exclusivamente a la direccion HTTPS/WSS configurada por el usuario (LAN o Tailscale) y gestionar el cambio automatico entre redes.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <h3>4. Almacenamiento Local y Credenciales Cifradas</h3>
+          <p>
+            Para recordar la vinculacion con tu PC, la aplicacion guarda localmente en el dispositivo (mediante <code>SharedPreferences</code> privadas de la app) unicamente:
+          </p>
+          <ul>
+            <li>La direccion de host/URL configurada por el usuario (LAN y/o Tailscale).</li>
+            <li>El token de autenticacion de 256 bits generado por tu propio servidor TARS.</li>
+            <li>La huella digital criptografica <code>SHA-256</code> del certificado TLS de tu PC (<em>TLS Certificate Pinning</em>) para impedir ataques <em>Man-in-the-Middle</em>.</li>
+          </ul>
+          <p>
+            La aplicacion deshabilita el trafico en texto plano (<code>usesCleartextTraffic="false"</code>) y deshabilita las copias de seguridad automaticas en la nube (<code>allowBackup="false"</code>), excluyendo credenciales sensibles y huellas TLS de cualquier respaldo o extraccion de dispositivo.
+          </p>
+
+          <h3>5. Retencion y Eliminacion de Datos</h3>
+          <p>
+            Debido a que el desarrollador no almacena datos en servidores externos, tienes control total e inmediato sobre tu informacion:
+          </p>
+          <ol>
+            <li><strong>Desconectar desde la app:</strong> Restablece la configuracion del servidor desde los ajustes de TARS para borrar el host, token y certificado fijado.</li>
+            <li><strong>Borrar datos desde Android:</strong> Ve a <em>Ajustes &gt; Aplicaciones &gt; TARS &gt; Almacenamiento y cache &gt; Borrar datos</em>, o desinstala la aplicacion. Esto elimina el 100% de los datos locales de forma permanente.</li>
+            <li><strong>Revocar acceso desde tu PC Linux:</strong> Elimina o regenera el archivo local <code>tars_auth_token</code> en tu computadora y reinicia <code>tars-web.service</code> para invalidar inmediatamente cualquier sesion previa.</li>
+          </ol>
+
+          <h3>6. Privacidad de Menores</h3>
+          <p>
+            TARS AI es una herramienta tecnica para desarrolladores y no esta dirigida a menores de 13 anos. La aplicacion no recopila conscientemente informacion personal de menores ni de ningun otro usuario.
+          </p>
+
+          <h3>7. Cambios en esta Politica y Contacto</h3>
+          <p>
+            Cualquier actualizacion futura de esta Politica de Privacidad se publicara en esta misma URL indicando la fecha de actualizacion. Si tienes preguntas, reportes de seguridad o solicitudes relacionadas con privacidad, puedes contactar al desarrollador a traves de GitHub Issues:
+          </p>
+          <p>
+            <a href="https://github.com/santiagopradorodriguez/TARS--AI/issues" target="_blank" rel="noopener noreferrer">https://github.com/santiagopradorodriguez/TARS--AI/issues</a>
+          </p>
+        </article>
+
+        <article id="en" class="policy-doc" lang="en">
+          <div class="policy-doc-header">
+            <h2>Privacy Policy — TARS AI</h2>
+            <span class="policy-lang-tag">English (EN)</span>
+          </div>
+
+          <div class="policy-callout">
+            <strong>Executive Summary:</strong> TARS AI is a self-hosted, local-first client application. The developer operates no central cloud servers, collects zero personal data, embeds zero third-party analytics or advertising SDKs, and never has access to your prompts, voice audio, or files.
+          </div>
+
+          <h3>1. Self-Hosted, Local-First Architecture</h3>
+          <p>
+            TARS Assistant (Android app and PWA) operates strictly as a remote control client for the TARS server installed and operated by the user on their own Linux PC. All communications (text prompts, voice commands, file attachments, and Antigravity IDE session state) travel directly between your mobile device and your own computer over encrypted <code>HTTPS</code> and <code>WSS</code> connections on your local network (LAN) or private Tailscale VPN.
+          </p>
+          <p>
+            No user content is transmitted to, stored on, or processed by any server owned or controlled by the developer.
+          </p>
+
+          <h3>2. Zero Third-Party Analytics, Tracking, or Advertising</h3>
+          <ul>
+            <li>The app collects <strong>no</strong> usage analytics, telemetry, crash logs, or advertising identifiers.</li>
+            <li>The app includes <strong>no</strong> third-party tracking, analytics, or advertising SDKs (no Firebase Analytics, no Google Analytics, no Crashlytics, no ad networks).</li>
+            <li>The developer <strong>never</strong> sells, rents, or shares user data with third parties.</li>
+          </ul>
+
+          <h3>3. Android Permissions Used and Their Exact Purpose</h3>
+          <p>TARS requests only the minimum permissions strictly required to deliver its core features:</p>
+          <div class="policy-table-wrap">
+            <table class="policy-table">
+              <thead>
+                <tr>
+                  <th>Permission</th>
+                  <th>Exact Purpose</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>RECORD_AUDIO</code><br><code>MODIFY_AUDIO_SETTINGS</code></td>
+                  <td>Captures voice input only when you actively trigger voice dictation or a bidirectional voice call to your own Linux PC, and enables switching between speakerphone, earpiece, and Bluetooth audio. Never records in the background without user initiation.</td>
+                </tr>
+                <tr>
+                  <td><code>CAMERA</code></td>
+                  <td>Used exclusively to scan the local QR pairing code displayed by your TARS Linux server (server host, pairing token, and TLS fingerprint) or to attach a user-selected photo. Never accessed in the background and never uploaded to third-party servers.</td>
+                </tr>
+                <tr>
+                  <td><code>POST_NOTIFICATIONS</code><br><code>VIBRATE</code></td>
+                  <td>Displays real-time response alerts from your own PC and the persistent status notification required while background sync or a voice call is active.</td>
+                </tr>
+                <tr>
+                  <td><code>FOREGROUND_SERVICE</code><br><code>FOREGROUND_SERVICE_DATA_SYNC</code><br><code>FOREGROUND_SERVICE_MICROPHONE</code><br><code>WAKE_LOCK</code></td>
+                  <td>Maintains the encrypted connection to your self-hosted PC and active voice calls when the screen is off or the app is backgrounded, always accompanied by a visible user-controllable notification.</td>
+                </tr>
+                <tr>
+                  <td><code>INTERNET</code><br><code>ACCESS_NETWORK_STATE</code></td>
+                  <td>Used solely to connect to the HTTPS/WSS server address configured by the user (LAN or Tailscale) and handle automatic network failover.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <h3>4. Local Storage and Credential Protection</h3>
+          <p>
+            To maintain pairing with your PC, the Android app stores only minimal connection data locally on your device inside private app <code>SharedPreferences</code>:
+          </p>
+          <ul>
+            <li>The user-configured server host/URL (LAN and/or Tailscale).</li>
+            <li>The 256-bit authentication token generated by your own TARS server.</li>
+            <li>The pinned <code>SHA-256</code> TLS certificate fingerprint of your PC (<em>TLS Certificate Pinning</em>) to prevent Man-in-the-Middle attacks.</li>
+          </ul>
+          <p>
+            Cleartext HTTP traffic is strictly disabled (<code>usesCleartextTraffic="false"</code>) and automatic cloud/device backup is disabled (<code>allowBackup="false"</code>), ensuring sensitive authentication tokens and TLS certificate pins are excluded from backups and device transfers.
+          </p>
+
+          <h3>5. Data Retention and Deletion Instructions</h3>
+          <p>
+            Because no data is collected or stored on developer servers, you have complete and immediate control over deleting all local data:
+          </p>
+          <ol>
+            <li><strong>Disconnect in-app:</strong> Reset the configured server inside TARS settings to remove the saved host, token, and pinned certificate fingerprint.</li>
+            <li><strong>Clear app data on Android:</strong> Open <em>Settings &gt; Apps &gt; TARS &gt; Storage &amp; cache &gt; Clear storage</em>, or uninstall the app. This permanently deletes 100% of locally stored data.</li>
+            <li><strong>Revoke access on your Linux PC:</strong> Delete or rotate the local <code>tars_auth_token</code> file on your computer and restart <code>tars-web.service</code> to immediately invalidate all prior sessions.</li>
+          </ol>
+
+          <h3>6. Children's Privacy</h3>
+          <p>
+            TARS AI is a technical developer utility not directed at children under 13 years of age. The app does not knowingly collect personal information from children or any other user.
+          </p>
+
+          <h3>7. Policy Updates and Contact</h3>
+          <p>
+            Any updates to this Privacy Policy will be posted at this exact URL with a revised update date. For privacy inquiries, security disclosures, or support requests, please contact the developer via GitHub Issues:
+          </p>
+          <p>
+            <a href="https://github.com/santiagopradorodriguez/TARS--AI/issues" target="_blank" rel="noopener noreferrer">https://github.com/santiagopradorodriguez/TARS--AI/issues</a>
+          </p>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-grid">
+        <div class="footer-brand">
+          <a class="brand" href="index.html">
+            <span class="brand-mark" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="4" y="3" width="4" height="18" rx="1" stroke="#22d3ee"></rect>
+                <rect x="10" y="3" width="4" height="18" rx="1" stroke="#34d399"></rect>
+                <rect x="16" y="3" width="4" height="18" rx="1" stroke="#22d3ee"></rect>
+              </svg>
+            </span>
+            <span class="brand-text">
+              <span class="brand-name">TARS AI</span>
+              <span class="brand-sub">Self-Hosted Assistant</span>
+            </span>
+          </a>
+          <p>Official Privacy Policy for TARS Assistant (Android &amp; PWA).</p>
+        </div>
+
+        <div class="footer-links">
+          <a href="index.html">Inicio / Home</a>
+          <a href="https://github.com/santiagopradorodriguez/TARS--AI" target="_blank" rel="noopener noreferrer">GitHub Repo</a>
+          <a href="https://github.com/santiagopradorodriguez/TARS--AI/releases" target="_blank" rel="noopener noreferrer">Releases</a>
+          <a href="https://github.com/santiagopradorodriguez/TARS--AI/issues" target="_blank" rel="noopener noreferrer">Contact / Issues</a>
+        </div>
+      </div>
+
+      <div class="footer-bottom">
+        <span>Desarrollado por Santiago Prado Rodriguez · MIT License</span>
+        <span>https://santiagopradorodriguez.github.io/TARS--AI/privacy.html</span>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

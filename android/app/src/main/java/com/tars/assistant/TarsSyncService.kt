@@ -1,12 +1,12 @@
 package com.tars.assistant
 
+import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
-import android.Manifest
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
@@ -47,7 +47,14 @@ class TarsSyncService : Service() {
         private const val ACTION_SET_CALL_MODE = "com.tars.assistant.ACTION_SET_CALL_MODE"
         private const val EXTRA_CALL_ACTIVE = "extra_call_active"
 
+        @Volatile
+        var isRunning: Boolean = false
+            private set
+
         fun setCallActive(context: Context, active: Boolean) {
+            if (!active && !isRunning) {
+                return
+            }
             try {
                 val intent = Intent(context, TarsSyncService::class.java).apply {
                     action = ACTION_SET_CALL_MODE
@@ -58,21 +65,29 @@ class TarsSyncService : Service() {
                 } else {
                     context.startService(intent)
                 }
-            } catch (e: Exception) {}
+            } catch (e: Exception) {
+                // Evita ForegroundServiceStartNotAllowedException en Android 12+
+            }
         }
 
         fun startService(context: Context) {
-            val intent = Intent(context, TarsSyncService::class.java)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(intent)
-            } else {
-                context.startService(intent)
+            try {
+                val intent = Intent(context, TarsSyncService::class.java)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(intent)
+                } else {
+                    context.startService(intent)
+                }
+            } catch (e: Exception) {
+                // Evita ForegroundServiceStartNotAllowedException en Android 12+
             }
         }
 
         fun stopService(context: Context) {
-            val intent = Intent(context, TarsSyncService::class.java)
-            context.stopService(intent)
+            try {
+                val intent = Intent(context, TarsSyncService::class.java)
+                context.stopService(intent)
+            } catch (e: Exception) {}
         }
     }
 
@@ -84,6 +99,7 @@ class TarsSyncService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        isRunning = true
         prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         createNotificationChannels()
     }
@@ -104,21 +120,38 @@ class TarsSyncService : Service() {
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
             else -> 0
         }
-        ServiceCompat.startForeground(this, NOTIFICATION_FOREGROUND_ID, notification, fgsType)
+        try {
+            ServiceCompat.startForeground(this, NOTIFICATION_FOREGROUND_ID, notification, fgsType)
+        } catch (e: Exception) {
+            // Si Android 14/15 rechaza el inicio en primer plano, detener sin crashear
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
 
         if (syncJob == null || syncJob?.isActive == false) {
             startSyncLoop()
         }
 
-        return START_STICKY
+        return START_NOT_STICKY
+    }
+
+    override fun onTimeout(startId: Int) {
+        syncJob?.cancel()
+        stopSelf(startId)
+    }
+
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        syncJob?.cancel()
+        stopSelf(startId)
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
-        super.onDestroy()
+        isRunning = false
         syncJob?.cancel()
         serviceScope.cancel()
+        super.onDestroy()
     }
 
     private fun createNotificationChannels() {
@@ -191,7 +224,7 @@ class TarsSyncService : Service() {
         }
     }
 
-    private suspend fun initLastIndex(baseUrl: String): Boolean {
+    private fun initLastIndex(baseUrl: String): Boolean {
         return try {
             if (baseUrl.isBlank()) return false
             val syncEndpoint = "${baseUrl.trimEnd('/')}/api/sync?last_index=999999"
@@ -248,30 +281,43 @@ class TarsSyncService : Service() {
     }
 
     private fun showIncomingMessageNotification(title: String, message: String) {
-        val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                val granted = ContextCompat.checkSelfPermission(
+                    this,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) == PackageManager.PERMISSION_GRANTED
+                if (!granted) return
+            }
 
-        val launchIntent = Intent(this, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (!notificationManager.areNotificationsEnabled()) return
+
+            val launchIntent = Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            }
+            val pendingIntent = PendingIntent.getActivity(
+                this,
+                0,
+                launchIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+
+            val notification = NotificationCompat.Builder(this, CHANNEL_MESSAGE_ID)
+                .setSmallIcon(R.drawable.ic_launcher_foreground)
+                .setContentTitle(title)
+                .setContentText(message)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(message))
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setDefaults(NotificationCompat.DEFAULT_ALL)
+                .setAutoCancel(true)
+                .setContentIntent(pendingIntent)
+                .build()
+
+            notificationManager.notify(NOTIFICATION_MSG_ID, notification)
+        } catch (e: Exception) {
+            // Manejo seguro si la notificacion no puede ser despachada
         }
-        val pendingIntent = PendingIntent.getActivity(
-            this,
-            0,
-            launchIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        val notification = NotificationCompat.Builder(this, CHANNEL_MESSAGE_ID)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
-            .setContentTitle(title)
-            .setContentText(message)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(message))
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setDefaults(NotificationCompat.DEFAULT_ALL)
-            .setAutoCancel(true)
-            .setContentIntent(pendingIntent)
-            .build()
-
-        notificationManager.notify(NOTIFICATION_MSG_ID, notification)
     }
 
     private fun executeHttpRequest(urlString: String, timeoutMs: Int): String? {
@@ -300,8 +346,11 @@ class TarsSyncService : Service() {
             val code = conn.responseCode
             lastHttpStatus = code
             if (code == 200) {
-                BufferedReader(InputStreamReader(conn.inputStream)).use { it.readText() }
+                BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).use { it.readText() }
             } else {
+                try {
+                    conn.errorStream?.close()
+                } catch (e: Exception) {}
                 null
             }
         } catch (e: Exception) {

@@ -1,0 +1,636 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#06090f">
+  <title>TARS AI — Controla tu PC y Antigravity por voz desde cualquier lugar</title>
+  <meta name="description" content="TARS AI es el controlador movil y puente de voz self-hosted para Google Antigravity IDE y Linux. Llamada bidireccional, seguridad Zero-Trust con TLS Pinning y failover LAN/Tailscale.">
+  <meta property="og:title" content="TARS AI — Controla tu PC y Antigravity por voz">
+  <meta property="og:description" content="App nativa Android y PWA self-hosted con llamadas de voz en tiempo real, control total de Antigravity 2.0 y arquitectura Zero-Trust local-first.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://santiagopradorodriguez.github.io/TARS--AI/">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap">
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Saltar al contenido principal</a>
+  <div class="grid-backdrop" aria-hidden="true"></div>
+
+  <header class="site-header">
+    <div class="container nav-inner">
+      <a class="brand" href="#top" aria-label="TARS AI Inicio">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="4" y="3" width="4" height="18" rx="1" stroke="#22d3ee"></rect>
+            <rect x="10" y="3" width="4" height="18" rx="1" stroke="#34d399"></rect>
+            <rect x="16" y="3" width="4" height="18" rx="1" stroke="#22d3ee"></rect>
+            <line x1="6" y1="8" x2="6" y2="11" stroke="#f1f5f9"></line>
+            <line x1="12" y1="13" x2="12" y2="16" stroke="#f1f5f9"></line>
+            <line x1="18" y1="8" x2="18" y2="11" stroke="#f1f5f9"></line>
+          </svg>
+        </span>
+        <span class="brand-text">
+          <span class="brand-name">TARS AI</span>
+          <span class="brand-sub">Voice &amp; IDE Bridge</span>
+        </span>
+      </a>
+
+      <button id="nav-toggle" class="nav-toggle" type="button" aria-label="Abrir menu de navegacion" aria-expanded="false" aria-controls="primary-nav">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <line x1="4" y1="7" x2="20" y2="7"></line>
+          <line x1="4" y1="12" x2="20" y2="12"></line>
+          <line x1="4" y1="17" x2="20" y2="17"></line>
+        </svg>
+      </button>
+
+      <nav id="primary-nav" class="nav-links" aria-label="Navegacion principal">
+        <a class="nav-link" href="#features">Features</a>
+        <a class="nav-link" href="#architecture">Architecture</a>
+        <a class="nav-link" href="#install">Install</a>
+        <a class="nav-link" href="#security">Security</a>
+        <a class="nav-link" href="privacy.html">Privacy</a>
+        <a class="nav-link nav-link-github" href="https://github.com/santiagopradorodriguez/TARS--AI" target="_blank" rel="noopener noreferrer">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
+            <path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2z"></path>
+          </svg>
+          <span>GitHub</span>
+        </a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main-content">
+    <section id="top" class="hero">
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <div class="eyebrow">
+            <span class="status-dot" aria-hidden="true"></span>
+            <span>Self-Hosted · Local-First · Open Source MIT</span>
+          </div>
+
+          <h1>
+            Controla tu PC y <span class="text-gradient">Antigravity por voz</span> desde cualquier lugar
+          </h1>
+
+          <p class="hero-lead">
+            Puente nativo Android y PWA para controlar sesiones de Google Antigravity 2.0, mantener llamadas de voz bidireccionales estilo WhatsApp y operar tu Linux con seguridad Zero-Trust sobre LAN o Tailscale VPN.
+          </p>
+
+          <div class="cta-group">
+            <a class="btn btn-primary" data-apk-download href="https://github.com/santiagopradorodriguez/TARS--AI/releases/latest/download/TARS-Assistant.apk">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                <polyline points="7 10 12 15 17 10"></polyline>
+                <line x1="12" y1="15" x2="12" y2="3"></line>
+              </svg>
+              <span>Descargar APK Oficial</span>
+            </a>
+
+            <a class="btn btn-secondary" href="https://github.com/santiagopradorodriguez/TARS--AI/releases" target="_blank" rel="noopener noreferrer">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="16 18 22 12 16 6"></polyline>
+                <polyline points="8 6 2 12 8 18"></polyline>
+              </svg>
+              <span>GitHub Releases / Source</span>
+            </a>
+
+            <div class="play-badge" role="note" aria-label="Google Play proximamente">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" aria-hidden="true">
+                <path d="M4.5 3.6a1.4 1.4 0 0 1 2.1-1.21l13.4 7.74a1.4 1.4 0 0 1 0 2.42L6.6 20.29a1.4 1.4 0 0 1-2.1-1.21V3.6z" stroke="#34d399" stroke-width="1.8" stroke-linejoin="round"></path>
+                <path d="M5 4l9.5 8L5 20" stroke="#22d3ee" stroke-width="1.4" stroke-linejoin="round"></path>
+              </svg>
+              <span class="play-badge-text">
+                <span class="play-badge-title">Google Play</span>
+                <span class="play-badge-sub">Proximamente</span>
+              </span>
+            </div>
+          </div>
+
+          <div class="release-meta" aria-live="polite">
+            <span class="release-meta-item">
+              <span class="status-dot" aria-hidden="true"></span>
+              <span id="release-status" class="release-meta-label">Release oficial</span>
+            </span>
+            <span class="release-meta-divider" aria-hidden="true"></span>
+            <span class="release-meta-item">
+              <span class="release-meta-label">Version:</span>
+              <span id="release-version" class="release-meta-value release-meta-version">Ultima release</span>
+            </span>
+            <span class="release-meta-divider" aria-hidden="true"></span>
+            <span class="release-meta-item">
+              <span class="release-meta-label">Archivo:</span>
+              <span class="release-meta-value">TARS-Assistant.apk</span>
+            </span>
+            <span class="release-meta-divider" aria-hidden="true"></span>
+            <span class="release-meta-item">
+              <span class="release-meta-label">Tamano:</span>
+              <span id="release-size" class="release-meta-value">APK firmado</span>
+            </span>
+            <span class="release-meta-divider" aria-hidden="true"></span>
+            <span class="release-meta-item">
+              <span class="release-meta-label">Publicado:</span>
+              <span id="release-date" class="release-meta-value">GitHub Releases</span>
+            </span>
+          </div>
+        </div>
+
+        <div class="hero-visual" aria-label="Vista previa de telemetria de TARS AI">
+          <div class="hud-card">
+            <div class="hud-header">
+              <div class="hud-title">
+                <span class="status-dot" aria-hidden="true"></span>
+                <span>TARS // BRIDGE CONSOLE</span>
+              </div>
+              <span class="hud-pill">TLS 1.3 PINNED</span>
+            </div>
+
+            <div class="hud-body">
+              <div class="hud-metrics">
+                <div class="hud-metric">
+                  <span class="hud-metric-label">Transporte</span>
+                  <span class="hud-metric-val accent-cyan">HTTPS + WSS</span>
+                </div>
+                <div class="hud-metric">
+                  <span class="hud-metric-label">Enrutado</span>
+                  <span class="hud-metric-val accent-emerald">LAN / Tailscale</span>
+                </div>
+                <div class="hud-metric">
+                  <span class="hud-metric-label">Auth</span>
+                  <span class="hud-metric-val">256-bit Token</span>
+                </div>
+              </div>
+
+              <div class="hud-voice-panel">
+                <div class="hud-voice-top">
+                  <span class="hud-voice-label">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="#22d3ee" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"></path>
+                      <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
+                      <line x1="12" y1="19" x2="12" y2="22"></line>
+                    </svg>
+                    <span>Llamada Bidireccional Activa</span>
+                  </span>
+                  <span class="hud-voice-route">ALTAVOZ / AURICULAR</span>
+                </div>
+
+                <svg class="hud-wave" viewBox="0 0 360 44" fill="none" role="img" aria-label="Forma de onda de audio bidireccional">
+                  <defs>
+                    <linearGradient id="waveGrad" x1="0" y1="0" x2="360" y2="0" gradientUnits="userSpaceOnUse">
+                      <stop offset="0%" stop-color="#22d3ee" stop-opacity="0.2"></stop>
+                      <stop offset="35%" stop-color="#22d3ee"></stop>
+                      <stop offset="68%" stop-color="#34d399"></stop>
+                      <stop offset="100%" stop-color="#34d399" stop-opacity="0.2"></stop>
+                    </linearGradient>
+                  </defs>
+                  <line x1="0" y1="22" x2="360" y2="22" stroke="rgba(148,163,184,0.18)" stroke-dasharray="4 4"></line>
+                  <path d="M0 22 L28 22 L38 14 L48 30 L58 10 L68 34 L78 18 L88 26 L98 16 L110 28 L122 8 L134 36 L146 12 L158 32 L170 5 L182 39 L194 11 L206 33 L218 15 L230 29 L242 9 L254 35 L266 17 L278 27 L290 14 L302 30 L314 19 L326 25 L338 22 L360 22" stroke="url(#waveGrad)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></path>
+                </svg>
+              </div>
+
+              <div class="hud-chips">
+                <span class="hud-chip"><strong>Antigravity 2.0</strong> Pinned &amp; Projects</span>
+                <span class="hud-chip"><strong>Turbo</strong> + Slash Commands</span>
+                <span class="hud-chip"><strong>PipeWire</strong> + Vosk Offline</span>
+                <span class="hud-chip"><strong>Extras</strong> OpenCode &amp; FreeFall X11</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="features" class="section">
+      <div class="container">
+        <div class="section-header">
+          <div class="section-kicker">Capacidades Principales</div>
+          <h2 class="section-title">Disenado para operar tu entorno de ingenieria sin tocar el teclado</h2>
+          <p class="section-desc">
+            Desde aprobar tarjetas interactivas en Antigravity hasta conversar por voz con tu PC mientras caminas, cada subsistema esta optimizado para baja latencia y control local total.
+          </p>
+        </div>
+
+        <div class="features-grid">
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="3" width="18" height="18" rx="3"></rect>
+                <path d="M8 9l3 3-3 3"></path>
+                <line x1="13" y1="15" x2="17" y2="15"></line>
+              </svg>
+            </div>
+            <h3>Control Total de Antigravity 2.0</h3>
+            <p>
+              Domina cada conversacion de Google Antigravity IDE desde tu telefono con sincronizacion en tiempo real por puente CDP, adjunto de archivos e imagenes y comandos directos.
+            </p>
+            <ul class="feature-list">
+              <li>Chats Pinned y cambio de Proyectos</li>
+              <li>Selector de Modelos IA y esfuerzo</li>
+              <li>Modo Turbo y boton Cortar</li>
+              <li>Tarjetas interactivas y aprobaciones</li>
+              <li>Comandos Slash (/plan, /compact...)</li>
+              <li>Subida de fotos, camara y documentos</li>
+            </ul>
+          </article>
+
+          <article class="feature-card feature-card-emerald">
+            <div class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.79 19.79 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.12.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.58 2.81.7A2 2 0 0 1 22 16.92z"></path>
+              </svg>
+            </div>
+            <h3>Llamada de Voz Bidireccional</h3>
+            <p>
+              Experiencia de llamada fluida estilo WhatsApp sobre WebSockets seguros, con enrutado nativo de audio en Android y sintesis hablada adaptada incluso para formulas matematicas y LaTeX.
+            </p>
+            <ul class="feature-list">
+              <li>Alternancia Altavoz / Auricular / BT</li>
+              <li>Audio bidireccional con PipeWire</li>
+              <li>Wake-Word offline (Vosk) en PC</li>
+              <li>Dictado Push-to-Talk (tecla F12)</li>
+              <li>Filtro LaTeX / Markdown a voz</li>
+              <li>Notificaciones con pantalla apagada</li>
+            </ul>
+          </article>
+
+          <article class="feature-card feature-card-emerald">
+            <div class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+                <polyline points="9 12 11 14 15 10"></polyline>
+              </svg>
+            </div>
+            <h3>Seguridad Zero-Trust</h3>
+            <p>
+              Arquitectura endurecida sin trafico en texto plano ni servidores intermediarios. Cada solicitud verifica huella criptografica TLS y token de alta entropia antes de tocar tu sistema.
+            </p>
+            <ul class="feature-list">
+              <li>TLS Certificate Pinning (SHA-256)</li>
+              <li>Token criptografico de 256 bits</li>
+              <li>Emparejamiento por Codigo QR</li>
+              <li>Failover automatico LAN / Tailscale</li>
+              <li>Cookies HttpOnly + SameSite Strict</li>
+              <li>Semaforo fisico de privacidad en PC</li>
+            </ul>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <polygon points="12 2 2 7 12 12 22 7 12 2"></polygon>
+                <polyline points="2 17 12 22 22 17"></polyline>
+                <polyline points="2 12 12 17 22 12"></polyline>
+              </svg>
+            </div>
+            <h3>Extras Opcionales y Multi-PC</h3>
+            <p>
+              Extiende TARS mas alla de Antigravity con integraciones modulares pensadas para flujos avanzados en escritorios Linux y control de multiples equipos desde una sola app.
+            </p>
+            <ul class="feature-list">
+              <li>Integracion con OpenCode</li>
+              <li>Control remoto FreeFall X11 &amp; Drive</li>
+              <li>Selector Multi-PC sobre Tailscale</li>
+              <li>Servicios systemd en segundo plano</li>
+              <li>Icono en bandeja del sistema Linux</li>
+              <li>Soporte PWA en navegador / iOS</li>
+            </ul>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="architecture" class="section">
+      <div class="container">
+        <div class="section-header">
+          <div class="section-kicker">Arquitectura Local-First</div>
+          <h2 class="section-title">Camino directo y cifrado entre tu telefono y tu PC Linux</h2>
+          <p class="section-desc">
+            Sin nube propia, sin relays opacos. Tu dispositivo se comunica directamente con tu servidor TARS local usando HTTPS y WebSockets cifrados con failover transparente entre red local y Tailscale.
+          </p>
+        </div>
+
+        <div class="arch-frame">
+          <svg class="arch-svg" viewBox="0 0 1040 280" fill="none" role="img" aria-label="Diagrama de arquitectura: Android App o PWA conectado mediante HTTPS y WSS cifrado por LAN o Tailscale hacia TARS Server en Linux, que controla Antigravity 2.0 y PipeWire Audio">
+            <defs>
+              <linearGradient id="lineCyanEmerald" x1="0" y1="0" x2="1" y2="0">
+                <stop offset="0%" stop-color="#22d3ee"></stop>
+                <stop offset="100%" stop-color="#34d399"></stop>
+              </linearGradient>
+              <marker id="arrowCyan" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#22d3ee"></path>
+              </marker>
+              <marker id="arrowEmerald" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#34d399"></path>
+              </marker>
+            </defs>
+
+            <!-- Node 1: Android App / PWA -->
+            <rect x="20" y="54" width="210" height="172" rx="16" fill="#0d1524" stroke="#22d3ee" stroke-width="1.5"></rect>
+            <rect x="36" y="70" width="90" height="22" rx="11" fill="rgba(34,211,238,0.14)"></rect>
+            <text x="81" y="85" text-anchor="middle" fill="#22d3ee" font-family="JetBrains Mono, monospace" font-size="10" font-weight="700">CLIENTE MOVIL</text>
+            <text x="36" y="122" fill="#f1f5f9" font-family="Inter, sans-serif" font-size="17" font-weight="700">Android App / PWA</text>
+            <text x="36" y="148" fill="#94a3b8" font-family="Inter, sans-serif" font-size="12">Llamada de voz nativa</text>
+            <text x="36" y="168" fill="#94a3b8" font-family="Inter, sans-serif" font-size="12">TLS Pinning SHA-256</text>
+            <text x="36" y="188" fill="#94a3b8" font-family="Inter, sans-serif" font-size="12">Escaneo QR + Push</text>
+            <text x="36" y="208" fill="#64748b" font-family="JetBrains Mono, monospace" font-size="10">TARS-Assistant.apk</text>
+
+            <!-- Connector 1 <-> 2 -->
+            <line x1="234" y1="140" x2="294" y2="140" stroke="url(#lineCyanEmerald)" stroke-width="2" marker-start="url(#arrowCyan)" marker-end="url(#arrowEmerald)"></line>
+
+            <!-- Node 2: Encrypted Transport -->
+            <rect x="300" y="68" width="204" height="144" rx="16" fill="#0a161c" stroke="#34d399" stroke-width="1.5" stroke-dasharray="6 4"></rect>
+            <rect x="316" y="84" width="114" height="22" rx="11" fill="rgba(16,185,129,0.14)"></rect>
+            <text x="373" y="99" text-anchor="middle" fill="#34d399" font-family="JetBrains Mono, monospace" font-size="10" font-weight="700">TUNEL ZERO-TRUST</text>
+            <text x="316" y="134" fill="#f1f5f9" font-family="Inter, sans-serif" font-size="16" font-weight="700">HTTPS + WSS</text>
+            <text x="316" y="158" fill="#94a3b8" font-family="Inter, sans-serif" font-size="12">Failover LAN / Tailscale</text>
+            <text x="316" y="178" fill="#94a3b8" font-family="Inter, sans-serif" font-size="12">Token 256-bit Bearer</text>
+            <text x="316" y="198" fill="#34d399" font-family="JetBrains Mono, monospace" font-size="10">Sin puertos publicos</text>
+
+            <!-- Connector 2 <-> 3 -->
+            <line x1="508" y1="140" x2="568" y2="140" stroke="url(#lineCyanEmerald)" stroke-width="2" marker-start="url(#arrowCyan)" marker-end="url(#arrowEmerald)"></line>
+
+            <!-- Node 3: TARS Server on Linux -->
+            <rect x="574" y="54" width="212" height="172" rx="16" fill="#0d1524" stroke="#22d3ee" stroke-width="1.5"></rect>
+            <rect x="590" y="70" width="104" height="22" rx="11" fill="rgba(34,211,238,0.14)"></rect>
+            <text x="642" y="85" text-anchor="middle" fill="#22d3ee" font-family="JetBrains Mono, monospace" font-size="10" font-weight="700">LINUX DAEMON</text>
+            <text x="590" y="122" fill="#f1f5f9" font-family="Inter, sans-serif" font-size="17" font-weight="700">TARS Server</text>
+            <text x="590" y="148" fill="#94a3b8" font-family="Inter, sans-serif" font-size="12">tars_web_server.py :8443</text>
+            <text x="590" y="168" fill="#94a3b8" font-family="Inter, sans-serif" font-size="12">systemd + Tray + Vosk</text>
+            <text x="590" y="188" fill="#94a3b8" font-family="Inter, sans-serif" font-size="12">Middleware de seguridad</text>
+            <text x="590" y="208" fill="#64748b" font-family="JetBrains Mono, monospace" font-size="10">Ubuntu / Mint / Debian</text>
+
+            <!-- Connectors 3 <-> 4a & 4b -->
+            <path d="M 790 112 C 814 112, 814 84, 838 84" stroke="#22d3ee" stroke-width="2" marker-end="url(#arrowCyan)" marker-start="url(#arrowCyan)"></path>
+            <path d="M 790 168 C 814 168, 814 196, 838 196" stroke="#34d399" stroke-width="2" marker-end="url(#arrowEmerald)" marker-start="url(#arrowEmerald)"></path>
+
+            <!-- Node 4a: Antigravity 2.0 -->
+            <rect x="844" y="28" width="178" height="104" rx="14" fill="#0d1524" stroke="rgba(34,211,238,0.65)" stroke-width="1.4"></rect>
+            <text x="860" y="56" fill="#22d3ee" font-family="JetBrains Mono, monospace" font-size="10" font-weight="700">IDE &amp; EXTRAS</text>
+            <text x="860" y="80" fill="#f1f5f9" font-family="Inter, sans-serif" font-size="15" font-weight="700">Antigravity 2.0</text>
+            <text x="860" y="102" fill="#94a3b8" font-family="Inter, sans-serif" font-size="11.5">CDP / Brain / OpenCode</text>
+            <text x="860" y="118" fill="#94a3b8" font-family="Inter, sans-serif" font-size="11.5">FreeFall X11 Control</text>
+
+            <!-- Node 4b: PipeWire Audio -->
+            <rect x="844" y="148" width="178" height="104" rx="14" fill="#0a161c" stroke="rgba(52,211,153,0.65)" stroke-width="1.4"></rect>
+            <text x="860" y="176" fill="#34d399" font-family="JetBrains Mono, monospace" font-size="10" font-weight="700">AUDIO ENGINE</text>
+            <text x="860" y="200" fill="#f1f5f9" font-family="Inter, sans-serif" font-size="15" font-weight="700">PipeWire Audio</text>
+            <text x="860" y="222" fill="#94a3b8" font-family="Inter, sans-serif" font-size="11.5">Vosk STT + Edge-TTS</text>
+            <text x="860" y="238" fill="#94a3b8" font-family="Inter, sans-serif" font-size="11.5">Aislamiento anti-eco</text>
+          </svg>
+        </div>
+
+        <div class="arch-cards">
+          <div class="arch-mini-card">
+            <h4>Failover Inteligente de Red</h4>
+            <p>Usa tu red Wi-Fi local cuando estas en casa para latencia minima y cambia automaticamente a tu red privada Tailscale cuando sales.</p>
+          </div>
+          <div class="arch-mini-card">
+            <h4>Aislamiento de Audio en PC</h4>
+            <p>TARS gestiona silenciamiento seguro mediante PipeWire y PulseAudio para que el reconocimiento de voz nunca escuche sus propias respuestas.</p>
+          </div>
+          <div class="arch-mini-card">
+            <h4>Operacion Continua con systemd</h4>
+            <p>Corre como servicio de usuario ligero en Linux con reconexion automatica, icono de bandeja y control del microfono en 3 estados.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="security" class="section">
+      <div class="container">
+        <div class="section-header">
+          <div class="section-kicker">Seguridad &amp; Privacidad</div>
+          <h2 class="section-title">Construido bajo principios Zero-Trust desde el primer byte</h2>
+          <p class="section-desc">
+            Tu codigo, tus prompts y tu voz permanecen exclusivamente entre tu telefono y tu PC. TARS no recopila telemetria, no incluye rastreadores ni almacena datos en servidores de terceros.
+          </p>
+        </div>
+
+        <div class="security-grid">
+          <article class="security-card">
+            <div class="security-card-head">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+                <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+              </svg>
+              <h3>TLS Pinning Estricto</h3>
+            </div>
+            <p>La app valida la huella SHA-256 exacta del certificado de tu PC y bloquea trafico HTTP sin cifrar (<code>usesCleartextTraffic=false</code>).</p>
+          </article>
+
+          <article class="security-card">
+            <div class="security-card-head">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"></path>
+              </svg>
+              <h3>Token de 256 Bits</h3>
+            </div>
+            <p>Cada endpoint HTTP y WebSocket exige autenticacion criptografica comparada en tiempo constante con permisos restringidos <code>0600</code>.</p>
+          </article>
+
+          <article class="security-card">
+            <div class="security-card-head">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="3" y="3" width="7" height="7"></rect>
+                <rect x="14" y="3" width="7" height="7"></rect>
+                <rect x="14" y="14" width="7" height="7"></rect>
+                <rect x="3" y="14" width="7" height="7"></rect>
+              </svg>
+              <h3>Emparejamiento QR</h3>
+            </div>
+            <p>Vincula tu telefono en segundos escaneando el QR local generado en tu monitor sin escribir tokens manualmente ni exponer claves.</p>
+          </article>
+
+          <article class="security-card">
+            <div class="security-card-head">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+                <line x1="9" y1="12" x2="15" y2="12"></line>
+              </svg>
+              <h3>Cero Telemetria</h3>
+            </div>
+            <p>Sin SDKs de analitica ni backups en la nube de credenciales (<code>allowBackup=false</code>). Control total para borrar datos en un toque.</p>
+          </article>
+        </div>
+
+        <div class="security-banner">
+          <p>Consulta el detalle completo de permisos Android, almacenamiento local y eliminacion de datos en nuestra Politica de Privacidad (ES / EN).</p>
+          <a class="btn btn-secondary" href="privacy.html">Leer Politica de Privacidad</a>
+        </div>
+      </div>
+    </section>
+
+    <section id="install" class="section">
+      <div class="container">
+        <div class="section-header">
+          <div class="section-kicker">Inicio Rapido</div>
+          <h2 class="section-title">Listo en 3 pasos desde tu terminal Linux hasta tu celular</h2>
+          <p class="section-desc">
+            Compatible con Ubuntu 20.04+, Linux Mint y Debian con Python 3.10+. El instalador automatiza entorno virtual, modelo Vosk offline, certificados SSL y servicio en segundo plano.
+          </p>
+        </div>
+
+        <div class="steps-grid">
+          <article class="step-card">
+            <span class="step-num">01</span>
+            <h3>Instala TARS en tu PC Linux</h3>
+            <p>Clona el repositorio oficial y ejecuta el instalador interactivo. Configura dependencias, SSL y <code>tars-web.service</code> automaticamente.</p>
+            <div class="code-block">
+              <div class="code-block-header">
+                <span class="code-lang">bash</span>
+                <button class="copy-btn" type="button" data-copy-target="cmd-install" data-label-default="Copiar">Copiar</button>
+              </div>
+              <pre><code id="cmd-install">git clone https://github.com/santiagopradorodriguez/TARS--AI.git
+cd TARS--AI
+chmod +x install.sh
+./install.sh</code></pre>
+            </div>
+          </article>
+
+          <article class="step-card">
+            <span class="step-num">02</span>
+            <h3>Descarga el APK de Android</h3>
+            <p>Instala el paquete oficial firmado desde GitHub Releases para disfrutar de llamadas estilo WhatsApp, TLS pinning y notificaciones nativas.</p>
+            <div class="step-action">
+              <a class="btn btn-primary" data-apk-download href="https://github.com/santiagopradorodriguez/TARS--AI/releases/latest/download/TARS-Assistant.apk">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                  <polyline points="7 10 12 15 17 10"></polyline>
+                  <line x1="12" y1="15" x2="12" y2="3"></line>
+                </svg>
+                <span>Descargar TARS-Assistant.apk</span>
+              </a>
+            </div>
+          </article>
+
+          <article class="step-card">
+            <span class="step-num">03</span>
+            <h3>Escanea el Codigo QR</h3>
+            <p>Al terminar la instalacion, la terminal muestra un QR de emparejamiento seguro. Escanealo desde la app TARS para fijar host, token y huella TLS al instante.</p>
+            <div class="code-block">
+              <div class="code-block-header">
+                <span class="code-lang">systemd</span>
+                <button class="copy-btn" type="button" data-copy-target="cmd-status" data-label-default="Copiar">Copiar</button>
+              </div>
+              <pre><code id="cmd-status">systemctl --user status tars-web.service</code></pre>
+            </div>
+          </article>
+        </div>
+
+        <div class="faq-wrap">
+          <h3 class="faq-title">Preguntas Frecuentes</h3>
+          <div class="faq-list">
+            <div class="faq-item">
+              <button class="faq-trigger" type="button" aria-expanded="false" aria-controls="faq-panel-1">
+                <span>¿Necesito abrir puertos en mi router o pagar servidores en la nube?</span>
+                <svg class="faq-chevron" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="6 9 12 15 18 9"></polyline>
+                </svg>
+              </button>
+              <div id="faq-panel-1" class="faq-panel">
+                <div class="faq-panel-inner">
+                  <p>No. TARS es 100% self-hosted. Dentro de tu red Wi-Fi se conecta directamente a tu PC, y fuera de casa utiliza Tailscale VPN con certificados HTTPS validos sin abrir ningun puerto publico en tu router.</p>
+                </div>
+              </div>
+            </div>
+
+            <div class="faq-item">
+              <button class="faq-trigger" type="button" aria-expanded="false" aria-controls="faq-panel-2">
+                <span>¿Como funciona el acceso remoto fuera de casa con Tailscale?</span>
+                <svg class="faq-chevron" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="6 9 12 15 18 9"></polyline>
+                </svg>
+              </button>
+              <div id="faq-panel-2" class="faq-panel">
+                <div class="faq-panel-inner">
+                  <p>Instala Tailscale en tu PC Linux y en tu telefono, habilita HTTPS en tu panel MagicDNS y ejecuta <code>./install.sh</code>. TARS detecta tu dominio <code>https://&lt;tu-maquina&gt;.&lt;tu-red&gt;.ts.net:8443</code> y genera el certificado TLS automaticamente.</p>
+                </div>
+              </div>
+            </div>
+
+            <div class="faq-item">
+              <button class="faq-trigger" type="button" aria-expanded="false" aria-controls="faq-panel-3">
+                <span>¿Que permisos pide la app de Android y como protege mi privacidad?</span>
+                <svg class="faq-chevron" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="6 9 12 15 18 9"></polyline>
+                </svg>
+              </button>
+              <div id="faq-panel-3" class="faq-panel">
+                <div class="faq-panel-inner">
+                  <p>Solo solicita Microfono (para dictado y llamada activa), Camara (escaneo de QR y adjuntos opcionales), Notificaciones y Servicio en primer plano para mantener la sesion viva. No existe ningun rastreador ni servidor de terceros. Consulta todos los detalles en <a href="privacy.html">privacy.html</a>.</p>
+                </div>
+              </div>
+            </div>
+
+            <div class="faq-item">
+              <button class="faq-trigger" type="button" aria-expanded="false" aria-controls="faq-panel-4">
+                <span>¿Puedo usar TARS en iOS o sin instalar el APK?</span>
+                <svg class="faq-chevron" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="6 9 12 15 18 9"></polyline>
+                </svg>
+              </button>
+              <div id="faq-panel-4" class="faq-panel">
+                <div class="faq-panel-inner">
+                  <p>Si. Ademas del APK oficial de Android, TARS expone una interfaz web instalable como PWA. Puedes escanear el QR desde la camara de Android o iOS para abrirla en tu navegador y agregarla a la pantalla de inicio.</p>
+                </div>
+              </div>
+            </div>
+
+            <div class="faq-item">
+              <button class="faq-trigger" type="button" aria-expanded="false" aria-controls="faq-panel-5">
+                <span>¿Como actualizo TARS cuando sale una nueva version?</span>
+                <svg class="faq-chevron" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="6 9 12 15 18 9"></polyline>
+                </svg>
+              </button>
+              <div id="faq-panel-5" class="faq-panel">
+                <div class="faq-panel-inner">
+                  <p>En tu PC Linux ejecuta <code>git pull &amp;&amp; ./actualizar_tars.sh</code> dentro del repositorio. En Android descarga el ultimo <code>TARS-Assistant.apk</code> firmado desde esta misma pagina o desde GitHub Releases; al conservar la misma firma, conserva tu configuracion.</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-grid">
+        <div class="footer-brand">
+          <a class="brand" href="#top">
+            <span class="brand-mark" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="4" y="3" width="4" height="18" rx="1" stroke="#22d3ee"></rect>
+                <rect x="10" y="3" width="4" height="18" rx="1" stroke="#34d399"></rect>
+                <rect x="16" y="3" width="4" height="18" rx="1" stroke="#22d3ee"></rect>
+              </svg>
+            </span>
+            <span class="brand-text">
+              <span class="brand-name">TARS AI</span>
+              <span class="brand-sub">Self-Hosted Assistant</span>
+            </span>
+          </a>
+          <p>Controlador movil y puente de voz de codigo abierto para Google Antigravity IDE y entornos Linux.</p>
+        </div>
+
+        <div class="footer-links">
+          <a href="https://github.com/santiagopradorodriguez/TARS--AI" target="_blank" rel="noopener noreferrer">GitHub Repo</a>
+          <a href="https://github.com/santiagopradorodriguez/TARS--AI/releases" target="_blank" rel="noopener noreferrer">Releases</a>
+          <a href="https://github.com/santiagopradorodriguez/TARS--AI/issues" target="_blank" rel="noopener noreferrer">Soporte / Issues</a>
+          <a href="privacy.html">Politica de Privacidad</a>
+        </div>
+      </div>
+
+      <div class="footer-bottom">
+        <span>Desarrollado por Santiago Prado Rodriguez · Licencia MIT</span>
+        <span>Self-hosted · Zero-Trust · Sin rastreadores</span>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

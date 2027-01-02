@@ -1,4 +1,4 @@
-name: Build TARS Android APK
+name: Build TARS Android APK & AAB
 
 on:
   push:
@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   build-apk:
-    name: Compilar APK Android Oficial Firmado
+    name: Compilar APK y Play Store AAB Firmados
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -30,7 +30,7 @@ jobs:
       - name: Configurar Gradle
         uses: gradle/actions/setup-gradle@v3
 
-      - name: Decodificar Keystore Persistente y Compilar APK Release Firmado
+      - name: Decodificar Keystore y Compilar APK + AAB Release Firmados
         env:
           TARS_KEYSTORE_BASE64: ${{ secrets.TARS_KEYSTORE_BASE64 }}
           TARS_KEYSTORE_PASSWORD: ${{ secrets.TARS_KEYSTORE_PASSWORD }}
@@ -41,7 +41,7 @@ jobs:
           set -euo pipefail
           trap 'rm -f "$TARS_KEYSTORE_PATH"' EXIT
           if [ -z "$TARS_KEYSTORE_BASE64" ] || [ -z "$TARS_KEYSTORE_PASSWORD" ] || [ -z "$TARS_KEY_PASSWORD" ]; then
-            echo "Aviso: GitHub Secrets no configurados; generando keystore temporal con clave aleatoria para esta compilacion."
+            echo "Aviso: GitHub Secrets no configurados; generando keystore temporal con clave aleatoria para esta compilacion (no apto para Google Play Console)."
             EPHEMERAL_PASS="$(openssl rand -hex 24)"
             export TARS_KEYSTORE_PASSWORD="${TARS_KEYSTORE_PASSWORD:-$EPHEMERAL_PASS}"
             export TARS_KEY_ALIAS="${TARS_KEY_ALIAS:-tars}"
@@ -53,12 +53,14 @@ jobs:
           chmod 600 "$TARS_KEYSTORE_PATH"
           cd android
           chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon
+          ./gradlew assembleRelease bundleRelease --no-daemon
 
-      - name: Renombrar APK para descarga directa
+      - name: Preparar APK y AAB para descarga y Google Play
         run: |
           mkdir -p build_output
           cp android/app/build/outputs/apk/release/app-release.apk build_output/TARS-Assistant.apk
+          cp android/app/build/outputs/bundle/release/app-release.aab build_output/TARS-Assistant.aab
+          ls -lh build_output/
 
       - name: Subir APK como Artefacto
         uses: actions/upload-artifact@v4
@@ -67,17 +69,28 @@ jobs:
           path: build_output/TARS-Assistant.apk
           retention-days: 14
 
-      - name: Publicar Release directa para celular
+      - name: Subir Play Store AAB como Artefacto
+        uses: actions/upload-artifact@v4
+        with:
+          name: TARS-Assistant-AAB
+          path: build_output/TARS-Assistant.aab
+          retention-days: 14
+
+      - name: Publicar Release oficial (APK + AAB)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.3.2
-          name: TARS Android v1.3.2 - Release Firmado
+          tag_name: v1.4.0
+          name: TARS Android v1.4.0 - APK + Play Store AAB
           body: |
-            TARS Assistant v1.3.2 para Android:
-            - Boton Altavoz / Auricular en la pantalla de llamada estilo WhatsApp (alterna entre altavoz y auricular pegado al oido o auriculares Bluetooth)
-            - Incluye mejoras de interfaz fluida v9.2, controles en 2 filas y ganancia bidireccional de audio
+            TARS Assistant v1.4.0 para Android (versionCode 18, targetSdk 35):
+            - Paquete oficial Google Play App Bundle (TARS-Assistant.aab) junto con APK directo firmado (TARS-Assistant.apk)
+            - Compatibilidad completa con Android 15 (targetSdk 35): edge-to-edge con insets de sistema/teclado y manejo seguro de timeout en servicios foreground
+            - Seguridad reforzada: reglas data_extraction_rules y full_backup_content que excluyen credenciales locales y huellas TLS de respaldos en la nube y transferencias D2D
+            - Estabilidad mejorada: ciclo de vida limpio de WebView y dialogos, validacion estricta de permisos de microfono/notificaciones y deteccion nativa de reconocimiento de voz en Android 11+
           draft: false
           prerelease: false
-          files: build_output/TARS-Assistant.apk
+          files: |
+            build_output/TARS-Assistant.apk
+            build_output/TARS-Assistant.aab
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

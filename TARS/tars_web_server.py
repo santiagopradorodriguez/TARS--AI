@@ -1,3 +1,25 @@
+#!/usr/bin/env python3
+import re
+import os
+import sys
+import json
+import uuid
+import time
+import ssl
+import socket
+import wave
+import hashlib
+import mimetypes
+import shutil
+import subprocess
+import asyncio
+import threading
+import urllib.parse
+import urllib.request
+from websockets.sync.client import connect
+from aiohttp import web
+import edge_tts
+
 
 def generate_qr_data_url(data_str):
     if not data_str:
@@ -15,23 +37,6 @@ def generate_qr_data_url(data_str):
     except Exception as e:
         print(f"[TARS Web] Error generando QR data URL: {e}")
         return ""
-#!/usr/bin/env python3
-import re
-import os
-import sys
-import json
-import uuid
-import time
-import ssl
-import socket
-import wave
-import subprocess
-import asyncio
-import threading
-import urllib.request
-from websockets.sync.client import connect
-from aiohttp import web
-import edge_tts
 try:
     from email.utils import parsedate_to_datetime as _parsedate_to_datetime
     from datetime import timezone as _tz
@@ -137,7 +142,8 @@ _CACHED_AUTH_TOKEN = None
 
 def _write_secret_file(filepath, content):
     os.makedirs(os.path.dirname(filepath), exist_ok=True)
-    fd = os.open(filepath, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    tmp_path = f"{filepath}.{os.getpid()}.{threading.get_ident()}.tmp"
+    fd = os.open(tmp_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             fh.write(content)
@@ -146,11 +152,44 @@ def _write_secret_file(filepath, content):
             os.close(fd)
         except OSError:
             pass
+        try:
+            if os.path.exists(tmp_path):
+                os.remove(tmp_path)
+        except OSError:
+            pass
         raise
     try:
-        os.chmod(filepath, 0o600)
+        os.chmod(tmp_path, 0o600)
     except OSError:
         pass
+    os.replace(tmp_path, filepath)
+
+
+def _write_json_atomic(filepath, data, mode=0o600, indent=None, trailing_newline=False):
+    os.makedirs(os.path.dirname(filepath), exist_ok=True)
+    tmp_path = f"{filepath}.{os.getpid()}.{threading.get_ident()}.tmp"
+    fd = os.open(tmp_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(data, fh, indent=indent)
+            if trailing_newline:
+                fh.write("\n")
+    except Exception:
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+        try:
+            if os.path.exists(tmp_path):
+                os.remove(tmp_path)
+        except OSError:
+            pass
+        raise
+    try:
+        os.chmod(tmp_path, mode)
+    except OSError:
+        pass
+    os.replace(tmp_path, filepath)
 
 
 def get_auth_token():
@@ -598,17 +637,22 @@ async def generate_tts_file(text):
 
         filename = f"reply_{uuid.uuid4().hex[:8]}.mp3"
         filepath = os.path.join(MEDIA_DIR, filename)
+        def _cache_tts_url(key, url_val):
+            TTS_CACHE[key] = url_val
+            if len(TTS_CACHE) > 200:
+                for old_k in list(TTS_CACHE.keys())[: len(TTS_CACHE) - 200]:
+                    TTS_CACHE.pop(old_k, None)
+
         try:
             comm = edge_tts.Communicate(clean_text, TTS_VOICE, rate="-4%")
             await comm.save(filepath)
             if os.path.exists(filepath) and os.path.getsize(filepath) > 0:
                 url = f"/media/{filename}"
-                TTS_CACHE[clean_text] = url
+                _cache_tts_url(clean_text, url)
                 return url
         except Exception as e:
             print(f"[TARS Web] Error en generacion de audio TTS (edge-tts): {e}, usando fallback...")
             try:
-                import urllib.parse
                 def _gtts_fallback():
                     short_q = clean_text[:200]
                     g_url = f"https://translate.google.com/translate_tts?ie=UTF-8&tl=es&client=tw-ob&q={urllib.parse.quote(short_q)}"
@@ -619,11 +663,11 @@ async def generate_tts_file(text):
                 await asyncio.to_thread(_gtts_fallback)
                 if os.path.exists(filepath) and os.path.getsize(filepath) > 0:
                     url = f"/media/{filename}"
-                    TTS_CACHE[clean_text] = url
+                    _cache_tts_url(clean_text, url)
                     return url
             except Exception as e2:
                 print(f"[TARS Web] Fallback TTS tambien fallo: {e2}")
-                TTS_CACHE[clean_text] = None
+                TTS_CACHE.pop(clean_text, None)
     return None
 
 def transcribe_wav(wav_path):
@@ -740,10 +784,15 @@ def eval_in_antigravity(js_expr, ws_url=None):
                 }
             }
             ws.send(json.dumps(msg))
-            res_str = ws.recv(timeout=2.5)
-            res = json.loads(res_str)
-            result = res.get("result", {}).get("result", {})
-            return result.get("value")
+            deadline = time.monotonic() + 2.5
+            while time.monotonic() < deadline:
+                remaining = max(0.05, deadline - time.monotonic())
+                res_str = ws.recv(timeout=remaining)
+                res = json.loads(res_str)
+                if res.get("id") == req_id:
+                    result = res.get("result", {}).get("result", {})
+                    return result.get("value")
+            return None
     except Exception as e:
         print(f"[TARS Web] Error evaluando en Antigravity via CDP: {e}")
         return None
@@ -858,8 +907,7 @@ def _read_pinned_chats_cache():
 def _write_pinned_chats_cache(pinned_ids):
     try:
         cleaned = sorted({clean_convo_id(x) for x in (pinned_ids or []) if clean_convo_id(x)})
-        with open(PINNED_CHATS_CACHE_FILE, "w", encoding="utf-8") as f:
-            json.dump(cleaned, f)
+        _write_json_atomic(PINNED_CHATS_CACHE_FILE, cleaned, mode=0o600)
     except Exception:
         pass
 
@@ -886,8 +934,7 @@ def _touch_chat_last_used(chat_id):
         if len(data) > 200:
             items = sorted(data.items(), key=lambda kv: kv[1], reverse=True)[:200]
             data = dict(items)
-        with open(CHAT_LAST_USED_FILE, "w", encoding="utf-8") as f:
-            json.dump(data, f)
+        _write_json_atomic(CHAT_LAST_USED_FILE, data, mode=0o600)
     except Exception:
         pass
 
@@ -1733,7 +1780,7 @@ def send_to_antigravity_ide(text, target_chat_id=None, file_paths=None):
                     if (!el) return false;
                     if (el.innerText.trim().length === 0) {{
                         el.focus();
-                        document.execCommand('insertText', false, {json.dumps(text)});
+                        document.execCommand('insertText', false, {json.dumps(prompt_to_send)});
                     }}
                     return el.innerText.trim().length > 0;
                 }})()"""
@@ -1793,7 +1840,7 @@ def send_to_antigravity_ide(text, target_chat_id=None, file_paths=None):
                     except Exception:
                         pass
 
-                print(f"[TARS Web] Mensaje inyectado en Antigravity via CDP (clicked={clicked}): {text[:50]}")
+                print(f"[TARS Web] Mensaje inyectado en Antigravity via CDP (clicked={clicked}): {(prompt_to_send or '')[:50]}")
                 return clicked
         except Exception as e:
             print(f"[TARS Web] Error inyectando texto via CDP: {e}")
@@ -1926,14 +1973,18 @@ def execute_pc_task(command_text, target_chat_id=None, file_paths=None):
         return reply, media, sent_to_ide
 
     # 4. Abrir aplicaciones o paginas explicitas
+    def _spawn_bg(cmd):
+        proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        threading.Thread(target=proc.wait, daemon=True).start()
+
     if cmd_clean in ["abrir firefox", "abre firefox", "abrir navegador", "abre el navegador"]:
-        subprocess.Popen(["xdg-open", "https://google.com"])
+        _spawn_bg(["xdg-open", "https://google.com"])
         return "Abriendo el navegador Firefox en la PC.", media, sent_to_ide
     elif cmd_clean in ["abrir youtube", "abre youtube"]:
-        subprocess.Popen(["xdg-open", "https://youtube.com"])
+        _spawn_bg(["xdg-open", "https://youtube.com"])
         return "Abriendo YouTube en la PC.", media, sent_to_ide
     elif cmd_clean in ["abrir terminal", "abre terminal", "abrir una terminal", "abre la terminal"]:
-        subprocess.Popen(["gnome-terminal"])
+        _spawn_bg(["gnome-terminal"])
         return "Abriendo una terminal en la PC.", media, sent_to_ide
 
     # 5. Estado general de TARS o suspension programada hasta las 8 AM
@@ -1941,7 +1992,7 @@ def execute_pc_task(command_text, target_chat_id=None, file_paths=None):
         return "Todos los sistemas de TARS estan en linea y conectados a Antigravity.", media, sent_to_ide
     elif any(kw in cmd_clean for kw in ["suspender hasta las 8", "dormir hasta las 8", "descansar hasta las 8", "suspender pc hasta las 8", "apagar hasta las 8"]):
         script_path = os.path.join(BASE_DIR, "dormir_hasta_las_8.sh")
-        subprocess.Popen(["bash", "-c", 'sleep 4 && exec bash "$1" 08:00', "_", script_path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        _spawn_bg(["bash", "-c", 'sleep 4 && exec bash "$1" 08:00', "_", script_path])
         return "Perfecto. En 4 segundos la PC entrará en suspensión y volverá a encenderse sola a las 8 de la mañana con Antigravity listo. ¡Buenas noches!", media, sent_to_ide
 
     # 6. Cerebro OpenCode: nivel de degradacion entre los shortcuts y Antigravity.
@@ -1990,15 +2041,20 @@ def execute_pc_task(command_text, target_chat_id=None, file_paths=None):
 
     # Fallback final si Antigravity IDE no esta abierto en el escritorio: agy
     ai_reply = query_antigravity(command_text)
-    import re
     img_matches = re.findall(r'(/[\w\-./]+\.(?:png|jpg|jpeg|gif))', ai_reply)
     for img_path in img_matches:
-        if os.path.exists(img_path):
-            img_name = os.path.basename(img_path)
-            dest = os.path.join(MEDIA_DIR, img_name)
-            if not os.path.exists(dest):
-                subprocess.run(["cp", img_path, dest])
-            media.append({"type": "image", "url": f"/media/{img_name}", "name": img_name})
+        if os.path.isfile(img_path):
+            try:
+                resolved_img = Path(img_path).resolve(strict=True)
+                if _is_sensitive_download_path(resolved_img):
+                    continue
+                img_name = _sanitize_download_filename(resolved_img.name)
+                dest = os.path.join(MEDIA_DIR, img_name)
+                if not os.path.exists(dest) and os.path.realpath(str(resolved_img)) != os.path.realpath(dest):
+                    shutil.copy2(str(resolved_img), dest)
+                media.append({"type": "image", "url": f"/media/{urllib.parse.quote(img_name)}", "name": img_name})
+            except Exception:
+                continue
 
     if aviso_opencode:
         ai_reply = f"{aviso_opencode} {ai_reply}" if ai_reply else aviso_opencode
@@ -2086,7 +2142,7 @@ async def handle_chat(request):
 
         # Verificacion de integraciones directas (Luces Tuya y Amigos de la Heladera)
         if user_text:
-            res_luces = procesar_intencion_luces(user_text)
+            res_luces = await asyncio.to_thread(procesar_intencion_luces, user_text)
             if res_luces and res_luces.get("mensaje"):
                 reply_text = res_luces["mensaje"]
                 audio_url = await generate_tts_file(reply_text)
@@ -2096,7 +2152,7 @@ async def handle_chat(request):
                     "integration": "luces_tuya"
                 })
 
-            res_heladera = procesar_intencion_heladera(user_text)
+            res_heladera = await asyncio.to_thread(procesar_intencion_heladera, user_text)
             if res_heladera and res_heladera.get("mensaje"):
                 reply_text = res_heladera["mensaje"]
                 audio_url = await generate_tts_file(reply_text)
@@ -2129,6 +2185,8 @@ async def handle_chat(request):
 
 async def handle_audio(request):
     req_start = time.time()
+    raw_path = ""
+    wav_path = ""
     try:
         reader = await request.multipart()
         client_chat_id = None
@@ -2165,7 +2223,7 @@ async def handle_audio(request):
                         f.write(chunk)
             elif field.name == "chat_id":
                 val = await field.read()
-                client_chat_id = val.decode().strip()
+                client_chat_id = val.decode("utf-8", errors="ignore").strip()
             elif field.name == "files":
                 orig_filename = field.filename or f"upload_{int(time.time())}.dat"
                 clean_name = re.sub(r'[^\w\-.]', '_', orig_filename)
@@ -2192,10 +2250,6 @@ async def handle_audio(request):
             return web.json_response({"reply": "No se envio ningun archivo de audio."}, status=400)
 
         if LAST_CANCEL_TIMESTAMP >= req_start:
-            try:
-                os.remove(raw_path)
-            except Exception:
-                pass
             return web.json_response({"cancelled": True, "reply": "Envío cancelado."})
 
         # Convertir a WAV 16kHz mono con ffmpeg
@@ -2206,11 +2260,6 @@ async def handle_audio(request):
         )
 
         user_text = await asyncio.to_thread(transcribe_wav, wav_path)
-        try:
-            os.remove(raw_path)
-            os.remove(wav_path)
-        except Exception:
-            pass
 
         if LAST_CANCEL_TIMESTAMP >= req_start:
             return web.json_response({
@@ -2240,7 +2289,7 @@ async def handle_audio(request):
                     method="POST",
                     json_body={"text": user_text, "chat_id": client_chat_id}
                 )
-                if isinstance(rem_res, dict):
+                if isinstance(rem_res, dict) and not rem_res.get("_proxy_error"):
                     if rem_res.get("audio_url"):
                         await asyncio.to_thread(ensure_remote_media_cached, rem_ip, rem_res["audio_url"])
                     for m in (rem_res.get("media") or []):
@@ -2271,6 +2320,13 @@ async def handle_audio(request):
     except Exception as e:
         print(f"[TARS Web] Error en endpoint de audio: {e}")
         return web.json_response({"reply": f"Error procesando audio: {e}"}, status=500)
+    finally:
+        for tmp_f in (raw_path, wav_path):
+            if tmp_f and os.path.exists(tmp_f):
+                try:
+                    os.remove(tmp_f)
+                except OSError:
+                    pass
 
 
 def get_active_transcript_path(target_chat_id=None):
@@ -2543,16 +2599,24 @@ def collect_turn_media_and_files(latest_msg, proc_info):
             _register_referenced_media_path(clean_p)
 
         if ext in _CONVO_IMAGE_EXTS:
-            dest = os.path.join(MEDIA_DIR, fname)
+            try:
+                resolved_p = Path(clean_p).resolve(strict=True)
+                if _is_sensitive_download_path(resolved_p):
+                    continue
+            except OSError:
+                continue
+            safe_img_name = _sanitize_download_filename(fname)
+            dest = os.path.join(MEDIA_DIR, safe_img_name)
             copied = os.path.exists(dest)
             if not copied:
                 try:
-                    res_cp = subprocess.run(["cp", clean_p, dest], timeout=3)
-                    copied = (res_cp.returncode == 0 and os.path.exists(dest))
+                    if os.path.realpath(str(resolved_p)) != os.path.realpath(dest):
+                        shutil.copy2(str(resolved_p), dest)
+                    copied = os.path.exists(dest)
                 except Exception:
                     copied = False
             if copied:
-                media.append({"type": "image", "url": f"/media/{urllib.parse.quote(fname)}", "name": fname})
+                media.append({"type": "image", "url": f"/media/{urllib.parse.quote(safe_img_name)}", "name": fname})
             else:
                 media.append({
                     "type": "image",
@@ -2607,8 +2671,8 @@ async def handle_download(request):
         except OSError:
             return web.json_response({"error": "Ruta invalida"}, status=400)
 
-        if resolved.is_dir():
-            return web.json_response({"error": "Descarga de directorios deshabilitada por seguridad"}, status=403)
+        if not resolved.is_file():
+            return web.json_response({"error": "Descarga de directorios o archivos especiales deshabilitada por seguridad"}, status=403)
 
         if _is_sensitive_download_path(resolved):
             return web.json_response({"error": "Acceso denegado: ruta protegida"}, status=403)
@@ -2689,31 +2753,42 @@ async def handle_download_app(request):
     Sirve directamente el APK oficial de TARS Assistant para Android.
     Prioriza el archivo local y si no existe lo descarga de GitHub releases.
     """
+    apk_cache_path = os.path.join(DEFAULT_CONFIG_DIR, "TARS-Assistant.apk")
     apk_candidates = [
         os.path.join(STATIC_DIR, "TARS-Assistant.apk"),
         os.path.join(os.path.dirname(os.path.abspath(__file__)), "web", "static", "TARS-Assistant.apk"),
         os.path.join(BASE_DIR, "web", "static", "TARS-Assistant.apk"),
+        apk_cache_path,
         "/tmp/TARS-Assistant.apk"
     ]
     apk_path = None
     for cand in apk_candidates:
-        if os.path.exists(cand) and os.path.getsize(cand) > 1000000:
+        if os.path.isfile(cand) and os.path.getsize(cand) > 1000000:
             apk_path = cand
             break
 
     if not apk_path:
         github_url = "https://github.com/santiagopradorodriguez/TARS--AI/releases/latest/download/TARS-Assistant.apk"
-        tmp_target = "/tmp/TARS-Assistant.apk"
         def _fetch_github_apk():
+            tmp_target = f"{apk_cache_path}.{os.getpid()}.{threading.get_ident()}.tmp"
             try:
-                import urllib.request
                 req = urllib.request.Request(github_url, headers={"User-Agent": "TARS-Server/1.0"})
                 with urllib.request.urlopen(req, timeout=30) as resp:
-                    with open(tmp_target, "wb") as out_f:
-                        out_f.write(resp.read())
-                return tmp_target if os.path.exists(tmp_target) else None
+                    data = resp.read()
+                if not data or len(data) <= 1000000:
+                    return None
+                os.makedirs(os.path.dirname(apk_cache_path), exist_ok=True)
+                with open(tmp_target, "wb") as out_f:
+                    out_f.write(data)
+                os.replace(tmp_target, apk_cache_path)
+                return apk_cache_path if os.path.isfile(apk_cache_path) else None
             except Exception as e:
-                logger.error(f"Error descargando APK de GitHub: {e}")
+                print(f"[TARS Web] Error descargando APK de GitHub: {e}")
+                try:
+                    if os.path.exists(tmp_target):
+                        os.remove(tmp_target)
+                except OSError:
+                    pass
                 return None
         apk_path = await asyncio.to_thread(_fetch_github_apk)
 
@@ -2735,7 +2810,10 @@ LAST_KNOWN_IDE_CHAT = ""
 
 async def handle_sync(request):
     global LAST_KNOWN_IDE_CHAT
-    last_idx = int(request.query.get("last_index", 0))
+    try:
+        last_idx = int(request.query.get("last_index", 0) or 0)
+    except (ValueError, TypeError):
+        last_idx = 0
     raw_client_chat = request.query.get("chat_id", "").strip()
     client_chat_id = clean_convo_id(raw_client_chat) if raw_client_chat else ""
     media = []
@@ -2797,7 +2875,7 @@ async def handle_sync(request):
             clean_text = extract_conversational_speech(latest_msg)
             if clean_text in TTS_CACHE:
                 cached = TTS_CACHE[clean_text]
-                if os.path.exists(os.path.join(MEDIA_DIR, os.path.basename(cached))):
+                if cached and os.path.exists(os.path.join(MEDIA_DIR, os.path.basename(cached))):
                     audio_url = cached
 
             if not audio_url:
@@ -2878,16 +2956,19 @@ async def handle_tts(request):
     if not text and step_str:
         try:
             step_idx = int(step_str)
-            t_path = get_active_transcript_path(chat_id)
-            if t_path and os.path.exists(t_path):
-                msg = get_message_by_step_index(t_path, step_idx)
-                if msg:
-                    text = msg
+            def _load_step_msg():
+                t_path = get_active_transcript_path(chat_id)
+                if t_path and os.path.exists(t_path):
+                    return get_message_by_step_index(t_path, step_idx)
+                return ""
+            msg = await asyncio.to_thread(_load_step_msg)
+            if msg:
+                text = msg
         except Exception as e:
             print(f"[TARS Web] Error recuperando texto para TTS en step {step_str}: {e}")
 
     if not text:
-        _, latest_msg, _ = get_latest_transcript_message(chat_id)
+        _, latest_msg, _ = await asyncio.to_thread(get_latest_transcript_message, chat_id)
         text = latest_msg
 
     if not text:
@@ -2984,7 +3065,8 @@ async def handle_chat_history(request):
 
     cache_dir = os.path.join(DEFAULT_CONFIG_DIR, "remote_history_cache")
     os.makedirs(cache_dir, exist_ok=True)
-    cache_file = os.path.join(cache_dir, f"{chat_id}.json") if chat_id else ""
+    safe_cache_id = re.sub(r"[^a-zA-Z0-9._-]", "_", chat_id).strip(".") if chat_id else ""
+    cache_file = os.path.join(cache_dir, f"{safe_cache_id}.json") if safe_cache_id else ""
 
     target_remote_ip = ""
     my_ts = get_tailscale_ip()
@@ -3039,22 +3121,24 @@ async def handle_chat_history(request):
 
 
 TARS_STATE_FILE = os.path.join(DEFAULT_CONFIG_DIR, "tars_state.json")
+_TARS_STATE_LOCK = threading.Lock()
 
 def _read_tars_state():
     try:
         if os.path.exists(TARS_STATE_FILE):
-            with open(TARS_STATE_FILE, "r") as f:
-                return json.load(f)
+            with open(TARS_STATE_FILE, "r", encoding="utf-8") as f:
+                data = json.load(f)
+                return data if isinstance(data, dict) else {}
     except Exception:
         pass
     return {}
 
 def _write_tars_state(updates):
     try:
-        data = _read_tars_state()
-        data.update(updates)
-        with open(TARS_STATE_FILE, "w") as f:
-            json.dump(data, f)
+        with _TARS_STATE_LOCK:
+            data = _read_tars_state()
+            data.update(updates)
+            _write_json_atomic(TARS_STATE_FILE, data, mode=0o600)
         return True
     except Exception as e:
         print(f"[TARS Web] Error guardando estado TARS: {e}")
@@ -3408,7 +3492,8 @@ def aplicar_modelo_puente(modelo_id, variante=None, proveedor=None, chat_id=None
     }
 
 async def handle_get_cerebro(request):
-    disponible = {"opencode": get_puente_opencode() is not None, "antigravity": True}
+    puente = await asyncio.to_thread(get_puente_opencode)
+    disponible = {"opencode": puente is not None, "antigravity": True}
     return web.json_response({
         "success": True,
         "cerebro": get_cerebro(),
@@ -3422,7 +3507,7 @@ async def handle_set_cerebro(request):
         destino = str(body.get("cerebro") or "").strip().lower()
         if destino not in ("opencode", "antigravity"):
             return web.json_response({"success": False, "error": "Cerebro invalido: use opencode o antigravity."}, status=400)
-        if destino == "opencode" and get_puente_opencode() is None:
+        if destino == "opencode" and (await asyncio.to_thread(get_puente_opencode)) is None:
             # El cambio de cerebro es explicito: si el servicio no esta, se avisa
             # y no se cambia solo
             return web.json_response({
@@ -3611,10 +3696,10 @@ async def sincronizar_desde_puente(last_idx, client_chat_id):
                 # API: el ultimo mensaje del rol tars es la respuesta real.
                 chat_real = str(turno.get("chat_resuelto") or "")
                 if chat_real:
-                    puente_reconcila = get_puente_opencode()
+                    puente_reconcila = await asyncio.to_thread(get_puente_opencode)
                     if puente_reconcila is not None:
                         try:
-                            entradas = puente_reconcila.historial_chat(chat_real, limite=3)
+                            entradas = await asyncio.to_thread(puente_reconcila.historial_chat, chat_real, 3)
                             for entrada in reversed(entradas):
                                 if str(entrada.get("rol") or "") == "tars":
                                     texto_hist = str(entrada.get("texto") or "").strip()
@@ -3644,7 +3729,7 @@ async def sincronizar_desde_puente(last_idx, client_chat_id):
             clean_text = extract_conversational_speech(contenido)
             if clean_text in TTS_CACHE:
                 cached = TTS_CACHE[clean_text]
-                if os.path.exists(os.path.join(MEDIA_DIR, os.path.basename(cached))):
+                if cached and os.path.exists(os.path.join(MEDIA_DIR, os.path.basename(cached))):
                     audio_url = cached
             if not audio_url and texto_original_tenia_respuesta and not get_mobile_voice_muted():
                 asyncio.create_task(generate_tts_file(contenido))
@@ -3920,56 +4005,27 @@ async def handle_add_pc(request):
         return web.json_response({"success": False, "error": str(e)}, status=500)
 
 def get_pc_sound_muted():
-    try:
-        if os.path.exists(TARS_STATE_FILE):
-            with open(TARS_STATE_FILE, "r") as f:
-                data = json.load(f)
-                return bool(data.get("pc_audio_muted", False))
-    except Exception:
-        pass
-    return False
+    return bool(_read_tars_state().get("pc_audio_muted", False))
 
 def set_pc_sound_muted(muted):
     try:
-        data = {}
-        if os.path.exists(TARS_STATE_FILE):
-            with open(TARS_STATE_FILE, "r") as f:
-                data = json.load(f)
-        data["pc_audio_muted"] = bool(muted)
-        with open(TARS_STATE_FILE, "w") as f:
-            json.dump(data, f)
+        ok = _write_tars_state({"pc_audio_muted": bool(muted)})
         if muted:
-            subprocess.run(["pkill", "-9", "-f", "ffplay.*antigravity_response"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            subprocess.run(["pkill", "-9", "-f", "tars_player.py"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            subprocess.run(["pkill", "-9", "-f", "paplay.*antigravity_response"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        return True
+            for pat in ("ffplay.*antigravity_response", "tars_player.py", "paplay.*antigravity_response"):
+                try:
+                    subprocess.run(["pkill", "-9", "-f", pat], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2)
+                except Exception:
+                    pass
+        return ok
     except Exception as e:
         print(f"[TARS Web] Error guardando estado sonido PC: {e}")
         return False
 
 def get_mobile_voice_muted():
-    try:
-        if os.path.exists(TARS_STATE_FILE):
-            with open(TARS_STATE_FILE, "r") as f:
-                data = json.load(f)
-                return bool(data.get("mobile_voice_muted", False))
-    except Exception:
-        pass
-    return False
+    return bool(_read_tars_state().get("mobile_voice_muted", False))
 
 def set_mobile_voice_muted(muted):
-    try:
-        data = {}
-        if os.path.exists(TARS_STATE_FILE):
-            with open(TARS_STATE_FILE, "r") as f:
-                data = json.load(f)
-        data["mobile_voice_muted"] = bool(muted)
-        with open(TARS_STATE_FILE, "w") as f:
-            json.dump(data, f)
-        return True
-    except Exception as e:
-        print(f"[TARS Web] Error guardando estado voz movil: {e}")
-        return False
+    return _write_tars_state({"mobile_voice_muted": bool(muted)})
 
 async def handle_toggle_mobile_voice(request):
     try:
@@ -4068,22 +4124,14 @@ def get_connection_mode():
         return True
 
 def set_connection_mode(local_mode):
-    try:
-        data = _read_tars_state()
-        data["local_mode"] = bool(local_mode)
-        with open(TARS_STATE_FILE, "w") as f:
-            json.dump(data, f)
-        return True
-    except Exception as e:
-        print(f"[TARS Web] Error guardando modo de conexion: {e}")
-        return False
+    return _write_tars_state({"local_mode": bool(local_mode)})
 
 async def handle_get_connection_mode(request):
     try:
         local_mode = get_connection_mode()
-        loc_ip = get_local_ip()
-        ts_ip = get_tailscale_ip()
-        magic_dns = get_tailscale_magicdns()
+        loc_ip, ts_ip, magic_dns = await asyncio.to_thread(
+            lambda: (get_local_ip(), get_tailscale_ip(), get_tailscale_magicdns())
+        )
         port = 8443
         local_url = f"https://{loc_ip}:{port}" if loc_ip else ""
         tailscale_url = f"https://{magic_dns}:{port}" if magic_dns else (f"https://{ts_ip}:{port}" if ts_ip else "")
@@ -4112,9 +4160,9 @@ async def handle_set_connection_mode(request):
         body = await request.json()
         local_mode = bool(body.get("local_mode", True))
         ok = await asyncio.to_thread(set_connection_mode, local_mode)
-        loc_ip = get_local_ip()
-        ts_ip = get_tailscale_ip()
-        magic_dns = get_tailscale_magicdns()
+        loc_ip, ts_ip, magic_dns = await asyncio.to_thread(
+            lambda: (get_local_ip(), get_tailscale_ip(), get_tailscale_magicdns())
+        )
         port = 8443
         local_url = f"https://{loc_ip}:{port}" if loc_ip else ""
         tailscale_url = f"https://{magic_dns}:{port}" if magic_dns else (f"https://{ts_ip}:{port}" if ts_ip else "")
@@ -4135,16 +4183,16 @@ REMOTE_CHATS_CACHE_FILE = os.path.join(DEFAULT_CONFIG_DIR, "tars_remote_chats_ca
 def _read_remote_chats_cache():
     try:
         if os.path.exists(REMOTE_CHATS_CACHE_FILE):
-            with open(REMOTE_CHATS_CACHE_FILE, "r") as f:
-                return json.load(f)
+            with open(REMOTE_CHATS_CACHE_FILE, "r", encoding="utf-8") as f:
+                data = json.load(f)
+                return data if isinstance(data, dict) else {}
     except Exception:
         pass
     return {}
 
 def _write_remote_chats_cache(cache_data):
     try:
-        with open(REMOTE_CHATS_CACHE_FILE, "w") as f:
-            json.dump(cache_data, f)
+        _write_json_atomic(REMOTE_CHATS_CACHE_FILE, cache_data, mode=0o600)
     except Exception:
         pass
 
@@ -4257,7 +4305,7 @@ async def handle_get_chats(request):
             sid = sesion["session_id"]
             if sid in sids_mapeados:
                 continue
-            ses_ts = float(sesion.get("actualizado") or 0)
+            ses_ts = float(sesion.get("actualizada") or sesion.get("actualizado") or 0)
             combined.append({
                 "id": sid,
                 "title": sesion["titulo"] or "Chat OpenCode",
@@ -4819,6 +4867,11 @@ def get_antigravity_sync_snapshot(target_chat_id=None, ttl_sec=1.5):
     })()"""
 
     res = eval_in_antigravity(js_snap, ws_url=ws_url)
+    if res is None and ws_url:
+        _invalidate_voice_ws_cache(target_chat_id)
+        ws_url = _find_antigravity_voice_ws_url(target_chat_id=target_chat_id, bypass_cache=True)
+        if ws_url:
+            res = eval_in_antigravity(js_snap, ws_url=ws_url)
     if isinstance(res, dict):
         active_id = clean_convo_id(res.get("active_id") or "")
         if not active_id:
@@ -5163,7 +5216,12 @@ async def handle_get_antigravity_permissions(request):
         chat_id = request.query.get("chat_id", "").strip() or None
         if is_remote_pc_active():
             rem_ip = get_active_pc_ip()
-            qs = "/api/antigravity/permissions" + ("?options=1" if open_menu else "")
+            q_parts = []
+            if open_menu:
+                q_parts.append("options=1")
+            if chat_id:
+                q_parts.append(f"chat_id={urllib.parse.quote(chat_id)}")
+            qs = "/api/antigravity/permissions" + (("?" + "&".join(q_parts)) if q_parts else "")
             rem_res = await asyncio.to_thread(remote_api_request, rem_ip, qs, "GET")
             if isinstance(rem_res, dict) and not rem_res.get("_proxy_error"):
                 return web.json_response(rem_res)
@@ -5259,18 +5317,12 @@ def get_freefall_drive_state():
 
 
 def set_freefall_drive_state(enabled: bool, source: str = "tars_ui"):
-    os.makedirs(os.path.dirname(FREEFALL_CONSENT_FILE), exist_ok=True)
     payload = {
         "drive_enabled": bool(enabled),
         "source": str(source),
         "updated_at": time.time(),
     }
-    tmp_path = FREEFALL_CONSENT_FILE + ".tmp"
-    with open(tmp_path, "w", encoding="utf-8") as f:
-        json.dump(payload, f, indent=2)
-        f.write("\n")
-    os.chmod(tmp_path, 0o600)
-    os.replace(tmp_path, FREEFALL_CONSENT_FILE)
+    _write_json_atomic(FREEFALL_CONSENT_FILE, payload, mode=0o600, indent=2, trailing_newline=True)
     return payload
 
 
@@ -5307,6 +5359,7 @@ NTFY_URL = os.environ.get("TARS_NTFY_URL", "https://ntfy.sh").rstrip("/")
 NTFY_TOKEN = os.environ.get("TARS_NTFY_TOKEN", "").strip()
 VAPID_FILE = os.path.join(DEFAULT_CONFIG_DIR, "vapid_keys.json")
 SUBSCRIPTIONS_FILE = os.path.join(DEFAULT_CONFIG_DIR, "push_subscriptions.json")
+_PUSH_SUBS_LOCK = threading.Lock()
 LAST_NOTIFIED_STEP = {"idx": 0}
 
 def get_vapid_keys():
@@ -5354,8 +5407,11 @@ def send_web_push_all(title, body, url="/", tag="tars-msg-latest"):
             raw_priv = base64.urlsafe_b64encode(
                 v.private_key.private_numbers().private_value.to_bytes(32, "big")
             ).decode("ascii").rstrip("=")
-            with open(SUBSCRIPTIONS_FILE, "r") as f:
-                subs = json.load(f)
+            with _PUSH_SUBS_LOCK:
+                with open(SUBSCRIPTIONS_FILE, "r", encoding="utf-8") as f:
+                    subs = json.load(f)
+            if not isinstance(subs, list):
+                subs = []
             payload = json.dumps({
                 "title": title,
                 "body": clean_body,
@@ -5364,7 +5420,7 @@ def send_web_push_all(title, body, url="/", tag="tars-msg-latest"):
                 "voice_muted": get_mobile_voice_muted(),
                 "ts": int(time.time() * 1000)
             })
-            valid_subs = []
+            expired_endpoints = set()
             for sub in subs:
                 try:
                     webpush(
@@ -5374,16 +5430,24 @@ def send_web_push_all(title, body, url="/", tag="tars-msg-latest"):
                         vapid_claims={"sub": "mailto:" + os.environ.get("TARS_VAPID_EMAIL", "user@example.com")},
                         ttl=3600
                     )
-                    valid_subs.append(sub)
                 except WebPushException as ex:
                     if ex.response is not None and ex.response.status_code in (404, 410):
-                        continue
-                    valid_subs.append(sub)
+                        ep = sub.get("endpoint") if isinstance(sub, dict) else None
+                        if ep:
+                            expired_endpoints.add(ep)
                 except Exception as e:
                     print(f"[TARS Web] Error WebPush individual: {e}")
-                    valid_subs.append(sub)
-            with open(SUBSCRIPTIONS_FILE, "w") as f:
-                json.dump(valid_subs, f)
+            if expired_endpoints:
+                with _PUSH_SUBS_LOCK:
+                    cur_subs = subs
+                    if os.path.exists(SUBSCRIPTIONS_FILE):
+                        try:
+                            with open(SUBSCRIPTIONS_FILE, "r", encoding="utf-8") as f:
+                                cur_subs = json.load(f)
+                        except Exception:
+                            cur_subs = subs
+                    valid_subs = [s for s in cur_subs if isinstance(s, dict) and s.get("endpoint") not in expired_endpoints]
+                    _write_json_atomic(SUBSCRIPTIONS_FILE, valid_subs, mode=0o600)
     except Exception as e:
         print(f"[TARS Web] Error general en WebPush: {e}")
 
@@ -5404,7 +5468,8 @@ def send_web_push_all(title, body, url="/", tag="tars-msg-latest"):
                 headers=ntfy_headers,
                 method="POST"
             )
-            urllib.request.urlopen(req, timeout=3)
+            with urllib.request.urlopen(req, timeout=3) as _resp:
+                _resp.read()
         except Exception as e:
             print(f"[TARS Web] Error enviando push ntfy: {e}")
 
@@ -5415,42 +5480,52 @@ async def handle_vapid_public_key(request):
 async def handle_push_subscribe(request):
     try:
         sub = await request.json()
-        if not sub or "endpoint" not in sub:
+        if not isinstance(sub, dict) or "endpoint" not in sub:
             return web.json_response({"success": False, "error": "Invalid subscription"}, status=400)
-        subs = []
-        if os.path.exists(SUBSCRIPTIONS_FILE):
-            try:
-                with open(SUBSCRIPTIONS_FILE, "r") as f:
-                    subs = json.load(f)
-            except Exception:
+        def _save_sub():
+            with _PUSH_SUBS_LOCK:
                 subs = []
-        subs = [s for s in subs if s.get("endpoint") != sub.get("endpoint")]
-        subs.append(sub)
-        with open(SUBSCRIPTIONS_FILE, "w") as f:
-            json.dump(subs, f)
-        print(f"[TARS Web] Celular suscripto a Web Push (total={len(subs)})")
-        return web.json_response({"success": True, "count": len(subs)})
+                if os.path.exists(SUBSCRIPTIONS_FILE):
+                    try:
+                        with open(SUBSCRIPTIONS_FILE, "r", encoding="utf-8") as f:
+                            subs = json.load(f)
+                        if not isinstance(subs, list):
+                            subs = []
+                    except Exception:
+                        subs = []
+                subs = [s for s in subs if isinstance(s, dict) and s.get("endpoint") != sub.get("endpoint")]
+                subs.append(sub)
+                _write_json_atomic(SUBSCRIPTIONS_FILE, subs, mode=0o600)
+                return len(subs)
+        count = await asyncio.to_thread(_save_sub)
+        print(f"[TARS Web] Celular suscripto a Web Push (total={count})")
+        return web.json_response({"success": True, "count": count})
     except Exception as e:
         return web.json_response({"success": False, "error": str(e)}, status=500)
 
 async def handle_push_unsubscribe(request):
     try:
         sub = await request.json()
-        if not sub or "endpoint" not in sub:
+        if not isinstance(sub, dict) or "endpoint" not in sub:
             return web.json_response({"success": False, "error": "Invalid subscription"}, status=400)
         endpoint = sub["endpoint"]
-        subs = []
-        if os.path.exists(SUBSCRIPTIONS_FILE):
-            try:
-                with open(SUBSCRIPTIONS_FILE, "r") as f:
-                    subs = json.load(f)
-            except Exception:
+        def _remove_sub():
+            with _PUSH_SUBS_LOCK:
                 subs = []
-        subs = [s for s in subs if s.get("endpoint") != endpoint]
-        with open(SUBSCRIPTIONS_FILE, "w") as f:
-            json.dump(subs, f)
-        print(f"[TARS Web] Celular desuscripto de Web Push (total={len(subs)})")
-        return web.json_response({"success": True, "count": len(subs)})
+                if os.path.exists(SUBSCRIPTIONS_FILE):
+                    try:
+                        with open(SUBSCRIPTIONS_FILE, "r", encoding="utf-8") as f:
+                            subs = json.load(f)
+                        if not isinstance(subs, list):
+                            subs = []
+                    except Exception:
+                        subs = []
+                subs = [s for s in subs if isinstance(s, dict) and s.get("endpoint") != endpoint]
+                _write_json_atomic(SUBSCRIPTIONS_FILE, subs, mode=0o600)
+                return len(subs)
+        count = await asyncio.to_thread(_remove_sub)
+        print(f"[TARS Web] Celular desuscripto de Web Push (total={count})")
+        return web.json_response({"success": True, "count": count})
     except Exception as e:
         return web.json_response({"success": False, "error": str(e)}, status=500)
 
@@ -5465,12 +5540,14 @@ async def handle_sw(request):
     return web.Response(text="SW no encontrado", status=404)
 
 async def handle_test_notify(request):
-    delay = 0
+    delay = 0.0
     try:
         body = await request.json()
-        delay = float(body.get("delay", 0))
+        raw_delay = float((body or {}).get("delay", 0))
+        if raw_delay == raw_delay:  # descartar NaN
+            delay = max(0.0, min(60.0, raw_delay))
     except Exception:
-        pass
+        delay = 0.0
 
     async def _delayed_push():
         if delay > 0:
@@ -5519,52 +5596,85 @@ async def handle_cancel(request):
     return web.json_response(res)
 
 async def handle_integraciones_estado(request):
-    luces_inst = ControlLucesTuya() if ControlLucesTuya else None
-    heladera_inst = AmigosHeladera() if AmigosHeladera else None
-    return web.json_response({
-        "ok": True,
-        "luces": luces_inst.get_estado() if luces_inst else {},
-        "heladera": heladera_inst.listar_inventario() if heladera_inst else {}
-    })
+    try:
+        def _read_estado():
+            luces_inst = ControlLucesTuya() if ControlLucesTuya else None
+            heladera_inst = AmigosHeladera() if AmigosHeladera else None
+            return {
+                "ok": True,
+                "luces": luces_inst.get_estado() if luces_inst else {},
+                "heladera": heladera_inst.listar_inventario() if heladera_inst else {}
+            }
+        return web.json_response(await asyncio.to_thread(_read_estado))
+    except Exception as e:
+        return web.json_response({"ok": False, "error": str(e)}, status=500)
 
 async def handle_integraciones_luces(request):
     if not ControlLucesTuya:
         return web.json_response({"ok": False, "error": "Modulo de luces no disponible"}, status=500)
-    data = await request.json() if request.can_read_body else {}
-    accion = data.get("accion", "estado")
-    luces = ControlLucesTuya()
-    if accion == "encender":
-        res = luces.encender(data.get("dispositivo"))
-    elif accion == "apagar":
-        res = luces.apagar(data.get("dispositivo"))
-    elif accion == "brillo":
-        res = luces.set_brillo(int(data.get("valor", 100)), data.get("dispositivo"))
-    elif accion == "color":
-        res = luces.set_color(str(data.get("color", "calido")), data.get("dispositivo"))
-    else:
-        res = luces.get_estado()
-    return web.json_response(res)
+    try:
+        data = await request.json() if request.can_read_body else {}
+        if not isinstance(data, dict):
+            data = {}
+        accion = data.get("accion", "estado")
+        def _run_luces():
+            luces = ControlLucesTuya()
+            if accion == "encender":
+                return luces.encender(data.get("dispositivo"))
+            elif accion == "apagar":
+                return luces.apagar(data.get("dispositivo"))
+            elif accion == "brillo":
+                return luces.set_brillo(int(data.get("valor", 100)), data.get("dispositivo"))
+            elif accion == "color":
+                return luces.set_color(str(data.get("color", "calido")), data.get("dispositivo"))
+            return luces.get_estado()
+        res = await asyncio.to_thread(_run_luces)
+        return web.json_response(res)
+    except Exception as e:
+        return web.json_response({"ok": False, "error": str(e)}, status=400)
 
 async def handle_integraciones_heladera(request):
     if not AmigosHeladera:
         return web.json_response({"ok": False, "error": "Modulo de heladera no disponible"}, status=500)
-    heladera = AmigosHeladera()
-    if request.method == "GET":
-        return web.json_response(heladera.listar_inventario())
-    data = await request.json() if request.can_read_body else {}
-    accion = data.get("accion", "listar")
-    if accion == "recetas":
-        res = heladera.sugerir_recetas()
-    elif accion == "agregar":
-        res = heladera.agregar_item(data.get("item", ""), data.get("cantidad", "1 unidad"))
-    elif accion == "quitar":
-        res = heladera.quitar_item(data.get("item", ""))
-    else:
-        res = heladera.listar_inventario()
-    return web.json_response(res)
+    try:
+        data = (await request.json() if request.can_read_body else {}) if request.method != "GET" else {}
+        if not isinstance(data, dict):
+            data = {}
+        def _run_heladera():
+            heladera = AmigosHeladera()
+            if request.method == "GET":
+                return heladera.listar_inventario()
+            accion = data.get("accion", "listar")
+            if accion == "recetas":
+                return heladera.sugerir_recetas()
+            elif accion == "agregar":
+                return heladera.agregar_item(str(data.get("item", "")), str(data.get("cantidad", "1 unidad")))
+            elif accion == "quitar":
+                return heladera.quitar_item(str(data.get("item", "")))
+            return heladera.listar_inventario()
+        res = await asyncio.to_thread(_run_heladera)
+        return web.json_response(res)
+    except Exception as e:
+        return web.json_response({"ok": False, "error": str(e)}, status=400)
 
-def _find_antigravity_voice_ws_url(target_chat_id=None):
+_VOICE_WS_CACHE_LOCK = threading.Lock()
+_VOICE_WS_CACHE = {}  # target_chat_id -> (monotonic_ts, ws_url)
+
+
+def _invalidate_voice_ws_cache(target_chat_id=None):
+    with _VOICE_WS_CACHE_LOCK:
+        _VOICE_WS_CACHE.pop(target_chat_id, None)
+
+
+def _find_antigravity_voice_ws_url(target_chat_id=None, bypass_cache=False):
     """Busca entre todos los targets CDP de Antigravity el que corresponda al chat_id o tenga Voice Mode."""
+    now = time.monotonic()
+    if not bypass_cache:
+        with _VOICE_WS_CACHE_LOCK:
+            cached = _VOICE_WS_CACHE.get(target_chat_id)
+            if cached and (now - cached[0]) < 5.0 and cached[1]:
+                return cached[1]
+
     targets = get_all_devtools_page_targets()
     fallback_url = None
     js_probe = """(() => {
@@ -5572,6 +5682,7 @@ def _find_antigravity_voice_ws_url(target_chat_id=None):
         const startBtn = document.querySelector('[data-testid="voice-start-button"], button[aria-label="Start Voice mode"]');
         return { active: active, can_start: Boolean(startBtn && !startBtn.disabled), has_start: Boolean(startBtn) };
     })()"""
+    chosen = None
     if target_chat_id:
         for t in targets:
             url = t.get("url", "")
@@ -5579,22 +5690,31 @@ def _find_antigravity_voice_ws_url(target_chat_id=None):
             if ws_url and target_chat_id in url:
                 res = eval_in_antigravity(js_probe, ws_url=ws_url)
                 if isinstance(res, dict) and (res.get("active") or res.get("has_start")):
-                    return ws_url
+                    chosen = ws_url
+                    break
                 if not fallback_url:
                     fallback_url = ws_url
-    for t in targets:
-        title = t.get("title", "")
-        url = t.get("url", "")
-        ws_url = t.get("webSocketDebuggerUrl")
-        if not ws_url:
-            continue
-        if "Antigravity" in title or "127.0.0.1" in url:
-            if not fallback_url:
-                fallback_url = ws_url
-            res = eval_in_antigravity(js_probe, ws_url=ws_url)
-            if isinstance(res, dict) and (res.get("active") or res.get("has_start")):
-                return ws_url
-    return fallback_url or get_devtools_ws_url()
+    if not chosen:
+        for t in targets:
+            title = t.get("title", "")
+            url = t.get("url", "")
+            ws_url = t.get("webSocketDebuggerUrl")
+            if not ws_url:
+                continue
+            if "Antigravity" in title or "127.0.0.1" in url:
+                if not fallback_url:
+                    fallback_url = ws_url
+                res = eval_in_antigravity(js_probe, ws_url=ws_url)
+                if isinstance(res, dict) and (res.get("active") or res.get("has_start")):
+                    chosen = ws_url
+                    break
+    result_url = chosen or fallback_url or get_devtools_ws_url()
+    if result_url:
+        with _VOICE_WS_CACHE_LOCK:
+            _VOICE_WS_CACHE[target_chat_id] = (time.monotonic(), result_url)
+            if len(_VOICE_WS_CACHE) > 32:
+                _VOICE_WS_CACHE.clear()
+    return result_url
 
 def antigravity_voice_call_status(target_chat_id=None):
     """Consulta via CDP el estado actual de Voice Mode en Antigravity."""
@@ -5729,13 +5849,20 @@ async def handle_voice_call_status(request):
 
 async def handle_voice_call_start(request):
     try:
+        body = {}
+        if request.can_read_body:
+            try:
+                parsed = await request.json()
+                if isinstance(parsed, dict):
+                    body = parsed
+            except Exception:
+                body = {}
         if is_remote_pc_active():
             rem_ip = get_active_pc_ip()
-            rem_res = await asyncio.to_thread(remote_api_request, rem_ip, "/api/voice_call/start", "POST", {})
+            rem_res = await asyncio.to_thread(remote_api_request, rem_ip, "/api/voice_call/start", "POST", body)
             if isinstance(rem_res, dict) and not rem_res.get("_proxy_error"):
                 return web.json_response(rem_res)
-        body = await request.json() if request.can_read_body else {}
-        target_chat_id = (body.get("chat_id") if isinstance(body, dict) else None) or request.query.get("chat_id", "").strip() or None
+        target_chat_id = body.get("chat_id") or request.query.get("chat_id", "").strip() or None
         res = await asyncio.to_thread(antigravity_voice_call_start, target_chat_id)
         return web.json_response(res)
     except Exception as e:
@@ -5743,24 +5870,33 @@ async def handle_voice_call_start(request):
 
 async def handle_voice_call_stop(request):
     try:
+        body = {}
+        if request.can_read_body:
+            try:
+                parsed = await request.json()
+                if isinstance(parsed, dict):
+                    body = parsed
+            except Exception:
+                body = {}
         if is_remote_pc_active():
             rem_ip = get_active_pc_ip()
-            rem_res = await asyncio.to_thread(remote_api_request, rem_ip, "/api/voice_call/stop", "POST", {})
+            rem_res = await asyncio.to_thread(remote_api_request, rem_ip, "/api/voice_call/stop", "POST", body)
             if isinstance(rem_res, dict) and not rem_res.get("_proxy_error"):
                 return web.json_response(rem_res)
-        body = await request.json() if request.can_read_body else {}
-        target_chat_id = (body.get("chat_id") if isinstance(body, dict) else None) or request.query.get("chat_id", "").strip() or None
+        target_chat_id = body.get("chat_id") or request.query.get("chat_id", "").strip() or None
         res = await asyncio.to_thread(antigravity_voice_call_stop, target_chat_id)
         return web.json_response(res)
     except Exception as e:
         return web.json_response({"success": False, "ok": False, "active": False, "error": str(e)}, status=500)
 
-_voice_call_ws_lock = asyncio.Lock()
+_voice_call_ws_lock = None
 _active_voice_call_ws = None
 
 
 async def handle_ws_voice_call(request):
-    global _active_voice_call_ws
+    global _active_voice_call_ws, _voice_call_ws_lock
+    if _voice_call_ws_lock is None:
+        _voice_call_ws_lock = asyncio.Lock()
     if not is_request_authenticated(request):
         return web.json_response({"ok": False, "error": "No autorizado"}, status=401)
     if PipeWireVoiceBridge is None:
@@ -5821,11 +5957,13 @@ async def handle_ws_voice_call(request):
                     if isinstance(payload, dict) and payload.get("type") in ("stop", "hangup"):
                         break
                     if isinstance(payload, dict) and payload.get("type") == "agent_mute":
-                        ws_url = _find_antigravity_voice_ws_url(target_chat_id=target_chat_id)
-                        eval_in_antigravity("""(() => {
-                            const btn = document.querySelector('[data-testid="voice-call-agent-mute"]');
-                            if (btn) btn.click();
-                        })()""", ws_url=ws_url)
+                        def _toggle_agent_mute():
+                            ws_url = _find_antigravity_voice_ws_url(target_chat_id=target_chat_id)
+                            eval_in_antigravity("""(() => {
+                                const btn = document.querySelector('[data-testid="voice-call-agent-mute"]');
+                                if (btn) btn.click();
+                            })()""", ws_url=ws_url)
+                        await asyncio.to_thread(_toggle_agent_mute)
                 elif msg.type in (web.WSMsgType.ERROR, web.WSMsgType.CLOSE):
                     break
 
@@ -5834,9 +5972,14 @@ async def handle_ws_voice_call(request):
                 await asyncio.sleep(2.0)
                 if not bridge.is_active or ws.closed:
                     break
-                res_retry = await asyncio.to_thread(bridge.route_antigravity_audio)
-                if res_retry.get("moved_sink_inputs") or res_retry.get("moved_source_outputs"):
-                    print(f"[TARS VoiceCall] Re-enrutamiento dinamico de audio: {res_retry}")
+                try:
+                    res_retry = await asyncio.to_thread(bridge.route_antigravity_audio)
+                    if res_retry.get("moved_sink_inputs") or res_retry.get("moved_source_outputs"):
+                        print(f"[TARS VoiceCall] Re-enrutamiento dinamico de audio: {res_retry}")
+                except RuntimeError:
+                    break
+                except Exception as exc:
+                    print(f"[TARS VoiceCall] Error en re-enrutamiento dinamico: {exc}")
 
         try:
             setup_info = await asyncio.to_thread(bridge.setup)
@@ -5994,6 +6137,36 @@ def init_app():
         origin = request.headers.get("Origin", "")
         allowed_origin = origin if _is_allowed_origin(origin) else ""
 
+        def _apply_security_headers(response):
+            if response.prepared:
+                return
+            if allowed_origin:
+                response.headers["Access-Control-Allow-Origin"] = allowed_origin
+                response.headers["Vary"] = "Origin"
+                response.headers["Access-Control-Allow-Credentials"] = "true"
+                response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+                response.headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization, X-TARS-Token"
+
+            response.headers["X-Content-Type-Options"] = "nosniff"
+            response.headers["X-Frame-Options"] = "DENY"
+            response.headers["Referrer-Policy"] = "no-referrer"
+            response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+            response.headers["Content-Security-Policy"] = (
+                "default-src 'self'; "
+                "script-src 'self'; "
+                "worker-src 'self'; "
+                "style-src 'self' 'unsafe-inline'; "
+                "img-src 'self' data: blob:; "
+                "media-src 'self' blob:; "
+                "connect-src 'self' wss: https:; "
+                "frame-ancestors 'none'; "
+                "base-uri 'self'"
+            )
+
+            if request.path.startswith("/static/") or request.path in ("/", "/sw.js", "/manifest.json"):
+                response.headers["Cache-Control"] = "no-cache, must-revalidate"
+                response.headers["Pragma"] = "no-cache"
+
         if request.method == "OPTIONS":
             resp = web.Response(status=204)
         else:
@@ -6001,7 +6174,11 @@ def init_app():
             if not is_public and not is_request_authenticated(request):
                 resp = web.json_response({"error": "No autorizado: incluya Authorization: Bearer <TARS_AUTH_TOKEN>"}, status=401)
             else:
-                resp = await handler(request)
+                try:
+                    resp = await handler(request)
+                except web.HTTPException as http_ex:
+                    _apply_security_headers(http_ex)
+                    raise
                 if not resp.prepared:
                     q_tok = request.query.get("token", "").strip()
                     if request.path == "/" and q_tok and hmac.compare_digest(q_tok, get_auth_token()):
@@ -6015,33 +6192,7 @@ def init_app():
                             path="/"
                         )
 
-        if not resp.prepared:
-            if allowed_origin:
-                resp.headers["Access-Control-Allow-Origin"] = allowed_origin
-                resp.headers["Vary"] = "Origin"
-                resp.headers["Access-Control-Allow-Credentials"] = "true"
-                resp.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
-                resp.headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization, X-TARS-Token"
-
-            resp.headers["X-Content-Type-Options"] = "nosniff"
-            resp.headers["X-Frame-Options"] = "DENY"
-            resp.headers["Referrer-Policy"] = "no-referrer"
-            resp.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
-            resp.headers["Content-Security-Policy"] = (
-                "default-src 'self'; "
-                "script-src 'self'; "
-                "worker-src 'self'; "
-                "style-src 'self' 'unsafe-inline'; "
-                "img-src 'self' data: blob:; "
-                "media-src 'self' blob:; "
-                "connect-src 'self' wss: https:; "
-                "frame-ancestors 'none'; "
-                "base-uri 'self'"
-            )
-
-            if request.path.startswith("/static/") or request.path in ("/", "/sw.js", "/manifest.json"):
-                resp.headers["Cache-Control"] = "no-cache, must-revalidate"
-                resp.headers["Pragma"] = "no-cache"
+        _apply_security_headers(resp)
         return resp
 
     async def handle_health(request):
@@ -6104,7 +6255,21 @@ def init_app():
     return app
 
 
+_NET_INFO_LOCK = threading.Lock()
+_NET_INFO_CACHE = {
+    "local_ip": (0.0, None),
+    "ts_ip": (0.0, None),
+    "ts_dns": (0.0, None),
+}
+_NET_INFO_TTL = 30.0
+
+
 def get_local_ip():
+    now = time.monotonic()
+    with _NET_INFO_LOCK:
+        ts, val = _NET_INFO_CACHE["local_ip"]
+        if val is not None and (now - ts) < _NET_INFO_TTL:
+            return val
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
         s.connect(("8.8.8.8", 80))
@@ -6113,28 +6278,46 @@ def get_local_ip():
         ip = "127.0.0.1"
     finally:
         s.close()
+    with _NET_INFO_LOCK:
+        _NET_INFO_CACHE["local_ip"] = (time.monotonic(), ip)
     return ip
 
 def get_tailscale_ip():
+    now = time.monotonic()
+    with _NET_INFO_LOCK:
+        ts, val = _NET_INFO_CACHE["ts_ip"]
+        if ts > 0.0 and (now - ts) < _NET_INFO_TTL:
+            return val
+    ip = None
     try:
         res = subprocess.check_output(["tailscale", "ip", "-4"], text=True, timeout=2).strip()
         if res:
-            return res.split()[0]
+            ip = res.split()[0]
     except Exception:
         pass
-    return None
+    with _NET_INFO_LOCK:
+        _NET_INFO_CACHE["ts_ip"] = (time.monotonic(), ip)
+    return ip
 
 def get_tailscale_magicdns():
+    now = time.monotonic()
+    with _NET_INFO_LOCK:
+        ts, val = _NET_INFO_CACHE["ts_dns"]
+        if ts > 0.0 and (now - ts) < _NET_INFO_TTL:
+            return val
+    dns_val = None
     try:
         out = subprocess.check_output(["tailscale", "status", "--json"], text=True, timeout=2.5)
         data = json.loads(out)
         self_node = data.get("Self", {})
         dns_name = self_node.get("DNSName", "").rstrip(".")
         if dns_name and ".ts.net" in dns_name:
-            return dns_name
+            dns_val = dns_name
     except Exception:
         pass
-    return None
+    with _NET_INFO_LOCK:
+        _NET_INFO_CACHE["ts_dns"] = (time.monotonic(), dns_val)
+    return dns_val
 
 def print_connection_qr(url, display_url=None):
     safe_label = display_url or url.split("?", 1)[0]
@@ -6237,14 +6420,17 @@ async def _pipe_stream(reader, writer):
             pass
 
 async def _handle_dual_8443(client_reader, client_writer, internal_tls_port, default_host):
+    backend_writer = None
     try:
         first_chunk = await asyncio.wait_for(client_reader.read(4096), timeout=5.0)
         if not first_chunk:
-            client_writer.close()
             return
         # 0x16 = TLS Handshake (ClientHello)
         if first_chunk[0] == 0x16:
-            backend_reader, backend_writer = await asyncio.open_connection("127.0.0.1", internal_tls_port)
+            backend_reader, backend_writer = await asyncio.wait_for(
+                asyncio.open_connection("127.0.0.1", internal_tls_port),
+                timeout=5.0,
+            )
             backend_writer.write(first_chunk)
             await backend_writer.drain()
             await asyncio.gather(
@@ -6272,12 +6458,15 @@ async def _handle_dual_8443(client_reader, client_writer, internal_tls_port, def
             )
             client_writer.write(resp.encode("latin-1"))
             await client_writer.drain()
-            client_writer.close()
     except Exception:
-        try:
-            client_writer.close()
-        except Exception:
-            pass
+        pass
+    finally:
+        for w in (backend_writer, client_writer):
+            if w is not None:
+                try:
+                    w.close()
+                except Exception:
+                    pass
 
 async def watch_transcript_for_push():
     # Inicializar en el paso actual para no re-notificar mensajes viejos al arrancar
@@ -6360,74 +6549,95 @@ async def async_main():
     ensure_ssl_certificates(local_ip, ts_ip)
 
     # Iniciar monitor autonomo de respuestas para enviar Push aunque el navegador del celular este cerrado
-    asyncio.create_task(watch_transcript_for_push())
+    watcher_task = asyncio.create_task(watch_transcript_for_push())
 
     # Publicar alias pop-os.local por mDNS en la red local
+    avahi_proc = None
     try:
-        subprocess.Popen(
+        avahi_proc = subprocess.Popen(
             ["avahi-publish", "-a", "-R", "pop-os.local", local_ip],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
         )
     except Exception:
-        pass
+        avahi_proc = None
 
     runner = web.AppRunner(app)
     await runner.setup()
 
-    ssl_context = None
-    if os.path.exists(CERT_FILE) and os.path.exists(KEY_FILE):
-        try:
-            os.chmod(KEY_FILE, 0o600)
-        except OSError:
-            pass
-        ssl_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-        ssl_context.minimum_version = ssl.TLSVersion.TLSv1_2
-        ssl_context.load_cert_chain(CERT_FILE, KEY_FILE)
+    server_8443 = None
+    try:
+        ssl_context = None
+        if os.path.exists(CERT_FILE) and os.path.exists(KEY_FILE):
+            try:
+                os.chmod(KEY_FILE, 0o600)
+            except OSError:
+                pass
+            ssl_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            ssl_context.minimum_version = ssl.TLSVersion.TLSv1_2
+            ssl_context.load_cert_chain(CERT_FILE, KEY_FILE)
 
-    if ssl_context:
-        tls_site = web.TCPSite(runner, "127.0.0.1", internal_tls_port, ssl_context=ssl_context)
-        await tls_site.start()
-        default_host = ts_ip or local_ip
-        server_8443 = await asyncio.start_server(
-            lambda r, w: _handle_dual_8443(r, w, internal_tls_port, default_host),
-            host=["0.0.0.0", "::"],
-            port=port
-        )
-        # Puerto HTTP plano 8080 deshabilitado por seguridad (F-01); solo HTTPS en 8443.
-        magic_dns = get_tailscale_magicdns()
-        primary_url = None
-        if magic_dns:
-            primary_url = f"https://{magic_dns}:{port}"
-        elif ts_ip:
-            primary_url = f"https://{ts_ip}:{port}"
+        if ssl_context:
+            tls_site = web.TCPSite(runner, "127.0.0.1", internal_tls_port, ssl_context=ssl_context)
+            await tls_site.start()
+            default_host = ts_ip or local_ip
+            server_8443 = await asyncio.start_server(
+                lambda r, w: _handle_dual_8443(r, w, internal_tls_port, default_host),
+                host=["0.0.0.0", "::"],
+                port=port
+            )
+            # Puerto HTTP plano 8080 deshabilitado por seguridad (F-01); solo HTTPS en 8443.
+            magic_dns = get_tailscale_magicdns()
+            primary_url = None
+            if magic_dns:
+                primary_url = f"https://{magic_dns}:{port}"
+            elif ts_ip:
+                primary_url = f"https://{ts_ip}:{port}"
+            else:
+                primary_url = f"https://{local_ip}:{port}"
+
+            host_label = socket.gethostname().lower()
+            print(f"[TARS Web] HTTPS + Auto-Redirect HTTP->HTTPS habilitado en puerto {port}:")
+            if magic_dns:
+                print(f"           - https://{magic_dns}:{port} (SSL Oficial Let's Encrypt - PWA)")
+            print(f"           - https://{local_ip}:{port}")
+            print(f"           - https://{host_label}.local:{port}")
+            if ts_ip:
+                print(f"           - https://{ts_ip}:{port} (Remoto Tailscale)")
+
+            auth_token = get_auth_token()
+            cert_fp = get_cert_sha256_fingerprint()
+            print(f"[TARS Web] Autenticacion Bearer habilitada (archivo: {AUTH_TOKEN_FILE}, permisos 0600).")
+            if primary_url:
+                q = _build_qr_query(auth_token, cert_fp)
+                print_connection_qr(f"{primary_url}{q}", display_url=primary_url)
+
+            await server_8443.serve_forever()
         else:
-            primary_url = f"https://{local_ip}:{port}"
-
-        host_label = socket.gethostname().lower()
-        print(f"[TARS Web] HTTPS + Auto-Redirect HTTP->HTTPS habilitado en puerto {port}:")
-        if magic_dns:
-            print(f"           - https://{magic_dns}:{port} (SSL Oficial Let's Encrypt - PWA)")
-        print(f"           - https://{local_ip}:{port}")
-        print(f"           - https://{host_label}.local:{port}")
-        if ts_ip:
-            print(f"           - https://{ts_ip}:{port} (Remoto Tailscale)")
-
-        auth_token = get_auth_token()
-        cert_fp = get_cert_sha256_fingerprint()
-        print(f"[TARS Web] Autenticacion Bearer habilitada (archivo: {AUTH_TOKEN_FILE}, permisos 0600).")
-        if primary_url:
-            q = _build_qr_query(auth_token, cert_fp)
-            print_connection_qr(f"{primary_url}{q}", display_url=primary_url)
-
-        await server_8443.serve_forever()
-    else:
-        if os.environ.get("TARS_ALLOW_INSECURE_HTTP") != "1":
-            raise RuntimeError("Certificados TLS ausentes: negandose a iniciar sin HTTPS. Defina TARS_ALLOW_INSECURE_HTTP=1 solo para depuracion local en 127.0.0.1.")
-        site = web.TCPSite(runner, "127.0.0.1", port)
-        await site.start()
-        print(f"[TARS Web] Servidor de depuracion (sin SSL, solo localhost) en: http://127.0.0.1:{port}")
-        while True:
-            await asyncio.sleep(3600)
+            if os.environ.get("TARS_ALLOW_INSECURE_HTTP") != "1":
+                raise RuntimeError("Certificados TLS ausentes: negandose a iniciar sin HTTPS. Defina TARS_ALLOW_INSECURE_HTTP=1 solo para depuracion local en 127.0.0.1.")
+            site = web.TCPSite(runner, "127.0.0.1", port)
+            await site.start()
+            print(f"[TARS Web] Servidor de depuracion (sin SSL, solo localhost) en: http://127.0.0.1:{port}")
+            while True:
+                await asyncio.sleep(3600)
+    finally:
+        watcher_task.cancel()
+        if server_8443 is not None:
+            server_8443.close()
+            try:
+                await server_8443.wait_closed()
+            except Exception:
+                pass
+        if avahi_proc is not None and avahi_proc.poll() is None:
+            try:
+                avahi_proc.terminate()
+                avahi_proc.wait(timeout=2)
+            except Exception:
+                try:
+                    avahi_proc.kill()
+                except Exception:
+                    pass
+        await runner.cleanup()
 
 def main():
     asyncio.run(async_main())

@@ -23,6 +23,7 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.view.LayoutInflater
 import android.view.View
+import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
@@ -32,6 +33,7 @@ import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
+import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.EditText
@@ -40,10 +42,13 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.journeyapps.barcodescanner.ScanContract
@@ -55,15 +60,18 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.Inet4Address
 import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.Socket
 import java.net.URL
-import org.json.JSONObject
+import java.util.Locale
 import javax.net.ssl.HttpsURLConnection
 
 class MainActivity : AppCompatActivity() {
@@ -79,52 +87,112 @@ class MainActivity : AppCompatActivity() {
     private var isWakeWordListening = false
     private val mainHandler = Handler(Looper.getMainLooper())
     private var callWakeLock: PowerManager.WakeLock? = null
+    private var isCallWakeLockActive: Boolean = false
     private var callSpeakerEnabled: Boolean = true
 
     private val activityScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
-    private val RECORD_AUDIO_PERMISSION_CODE = 101
 
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
+    private var pendingWebPermissionRequest: PermissionRequest? = null
+    private var pendingWakeWordAfterPermission: Boolean = false
+
+    private var pageLoadWatchdogJob: Job? = null
+    private var connectJob: Job? = null
+    private var subnetScanJob: Job? = null
+    private var activeSettingsDialog: AlertDialog? = null
+    private var activeDialog: AlertDialog? = null
+
+    private val initialPermissionsLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        // Permisos solicitados de forma no bloqueante; la app sigue funcionando si se deniegan
+    }
+
+    private val audioPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val pendingReq = pendingWebPermissionRequest
+        pendingWebPermissionRequest = null
+        if (pendingReq != null) {
+            try {
+                if (granted && isAllowedTarsOrigin(pendingReq.origin)) {
+                    val allowed = pendingReq.resources
+                        .filter { it == PermissionRequest.RESOURCE_AUDIO_CAPTURE }
+                        .toTypedArray()
+                    if (allowed.isNotEmpty()) {
+                        pendingReq.grant(allowed)
+                    } else {
+                        pendingReq.deny()
+                    }
+                } else {
+                    pendingReq.deny()
+                }
+            } catch (e: Exception) {}
+        }
+
+        if (pendingWakeWordAfterPermission) {
+            pendingWakeWordAfterPermission = false
+            if (granted) {
+                startNativeWakeWord()
+            } else {
+                isWakeWordListening = false
+                if (!isFinishing && !isDestroyed) {
+                    Toast.makeText(
+                        this,
+                        "Se requiere permiso de microfono para el control por voz.",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+        }
+    }
+
+    private val notificationPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) {
+        // Resultado de POST_NOTIFICATIONS manejado de forma segura sin excepciones
+    }
 
     private val fileChooserLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
-        if (filePathCallback == null) return@registerForActivityResult
-        val uris: Array<Uri>? = if (result.resultCode == Activity.RESULT_OK && result.data != null) {
-            val data = result.data
-            if (data?.clipData != null) {
-                val count = data.clipData!!.itemCount
-                val list = mutableListOf<Uri>()
-                for (i in 0 until count) {
-                    list.add(data.clipData!!.getItemAt(i).uri)
+        val callback = filePathCallback ?: return@registerForActivityResult
+        filePathCallback = null
+        val data = result.data
+        val uris: Array<Uri>? = if (result.resultCode == Activity.RESULT_OK && data != null) {
+            val clip = data.clipData
+            val single = data.data
+            when {
+                clip != null -> {
+                    val list = mutableListOf<Uri>()
+                    for (i in 0 until clip.itemCount) {
+                        clip.getItemAt(i)?.uri?.let { list.add(it) }
+                    }
+                    if (list.isNotEmpty()) list.toTypedArray() else null
                 }
-                list.toTypedArray()
-            } else if (data?.data != null) {
-                arrayOf(data.data!!)
-            } else {
-                null
+                single != null -> arrayOf(single)
+                else -> null
             }
         } else {
             null
         }
-        filePathCallback?.onReceiveValue(uris)
-        filePathCallback = null
+        try {
+            callback.onReceiveValue(uris)
+        } catch (e: Exception) {}
     }
-
-    private var pageLoadWatchdogJob: Job? = null
-    private var activeSettingsDialog: androidx.appcompat.app.AlertDialog? = null
 
     private val cameraPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) {
             startQrScannerInternal()
-        } else {
+        } else if (!isFinishing && !isDestroyed) {
             Toast.makeText(this, "Se requiere permiso de camara para escanear el codigo QR.", Toast.LENGTH_LONG).show()
         }
     }
 
     private fun launchQrScanner() {
+        if (isFinishing || isDestroyed) return
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
             startQrScannerInternal()
         } else {
@@ -133,17 +201,23 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startQrScannerInternal() {
-        val opts = ScanOptions().apply {
-            setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-            setPrompt("Apunta al codigo QR de TARS en tu PC")
-            setBeepEnabled(true)
-            setOrientationLocked(false)
+        if (isFinishing || isDestroyed) return
+        try {
+            val opts = ScanOptions().apply {
+                setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                setPrompt("Apunta al codigo QR de TARS en tu PC")
+                setBeepEnabled(true)
+                setOrientationLocked(false)
+            }
+            qrScannerLauncher.launch(opts)
+        } catch (e: Exception) {
+            Toast.makeText(this, "No se pudo abrir el escaner QR.", Toast.LENGTH_SHORT).show()
         }
-        qrScannerLauncher.launch(opts)
     }
 
     private val qrScannerLauncher = registerForActivityResult(ScanContract()) { result ->
-        val raw = result.contents?.trim()
+        if (isFinishing || isDestroyed) return@registerForActivityResult
+        val raw = result?.contents?.trim()
         if (!raw.isNullOrBlank()) {
             try {
                 val uri = Uri.parse(raw)
@@ -161,8 +235,7 @@ class MainActivity : AppCompatActivity() {
                 if (token.isNotBlank()) {
                     editor.putString(KEY_AUTH_TOKEN, token)
                 }
-                val isLanHost = host.startsWith("192.168.") || host.startsWith("10.") || host.startsWith("172.") || host == "localhost" || host == "127.0.0.1"
-                if (isLanHost) {
+                if (TarsTlsPinning.isPrivateLanHost(host)) {
                     editor.putString(KEY_LOCAL_IP, baseUrl)
                 } else {
                     editor.putString(KEY_TS_DOMAIN, baseUrl)
@@ -173,15 +246,11 @@ class MainActivity : AppCompatActivity() {
                     TarsTlsPinning.savePinnedFingerprint(prefs, certFp)
                 }
 
-                activeSettingsDialog?.dismiss()
-                activeSettingsDialog = null
-                try {
-                    TarsSyncService.startService(this@MainActivity)
-                } catch (e: Exception) {}
+                dismissActiveDialogs()
+                TarsSyncService.startService(this@MainActivity)
 
                 val loadTarget = if (token.isNotBlank()) "$baseUrl/?token=${Uri.encode(token)}" else baseUrl
-                loadingLayout.visibility = View.VISIBLE
-                loadingText.text = getString(R.string.connecting)
+                showLoadingOverlay(getString(R.string.connecting))
                 webView.loadUrl(loadTarget)
                 startPageLoadWatchdog(baseUrl)
                 Toast.makeText(this, "Vinculado por QR: $host", Toast.LENGTH_SHORT).show()
@@ -198,11 +267,19 @@ class MainActivity : AppCompatActivity() {
         private const val KEY_LAST_WORKING_URL = "last_working_url"
         private const val KEY_AUTH_TOKEN = "auth_token"
         private const val TARS_MSG_NOTIFICATION_ID = 1001
+        private val WAKE_WORD_REGEX = Regex(
+            """\b(?:hola\s+|che\s+|oye\s+|ey\s+)?(?:tars|tas|tar|tor|star|task)\b(.*)""",
+            RegexOption.IGNORE_CASE
+        )
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        setupEdgeToEdge()
         setContentView(R.layout.activity_main)
+
+        val rootContainer = findViewById<View>(R.id.rootContainer)
+        applySystemWindowInsets(rootContainer)
 
         prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
@@ -213,7 +290,9 @@ class MainActivity : AppCompatActivity() {
 
         findViewById<View>(R.id.btnCancelConnecting)?.setOnClickListener {
             pageLoadWatchdogJob?.cancel()
-            loadingLayout.visibility = View.GONE
+            connectJob?.cancel()
+            subnetScanJob?.cancel()
+            hideLoadingOverlay(immediate = true)
             val savedLocal = prefs.getString(KEY_LOCAL_IP, "") ?: ""
             val savedTs = prefs.getString(KEY_TS_DOMAIN, "") ?: ""
             showConnectionFailedDialog(if (savedLocal.isNotBlank()) savedLocal else savedTs)
@@ -228,16 +307,77 @@ class MainActivity : AppCompatActivity() {
         val savedTs = prefs.getString(KEY_TS_DOMAIN, "") ?: ""
 
         if (savedLocal.isBlank() && savedTs.isBlank()) {
+            hideLoadingOverlay(immediate = true)
             showSettingsDialog(isFirstRun = true)
         } else {
             connectToBestNetwork(savedLocal, savedTs)
         }
     }
 
+    private fun setupEdgeToEdge() {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        val insetsController = WindowCompat.getInsetsController(window, window.decorView)
+        insetsController.isAppearanceLightStatusBars = false
+        insetsController.isAppearanceLightNavigationBars = false
+    }
+
+    private fun applySystemWindowInsets(targetView: View) {
+        ViewCompat.setOnApplyWindowInsetsListener(targetView) { view, windowInsets ->
+            val insets = windowInsets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or
+                    WindowInsetsCompat.Type.displayCutout() or
+                    WindowInsetsCompat.Type.ime()
+            )
+            view.setPadding(insets.left, insets.top, insets.right, insets.bottom)
+            WindowInsetsCompat.CONSUMED
+        }
+    }
+
+    private fun showLoadingOverlay(message: String) {
+        if (isFinishing || isDestroyed) return
+        loadingLayout.animate().cancel()
+        loadingLayout.alpha = 1f
+        loadingLayout.visibility = View.VISIBLE
+        loadingText.text = message
+    }
+
+    private fun hideLoadingOverlay(immediate: Boolean = false) {
+        if (isFinishing || isDestroyed) return
+        loadingLayout.animate().cancel()
+        if (immediate || loadingLayout.visibility != View.VISIBLE) {
+            loadingLayout.visibility = View.GONE
+            loadingLayout.alpha = 1f
+            return
+        }
+        loadingLayout.animate()
+            .alpha(0f)
+            .setDuration(200L)
+            .withEndAction {
+                if (!isFinishing && !isDestroyed) {
+                    loadingLayout.visibility = View.GONE
+                    loadingLayout.alpha = 1f
+                }
+            }
+            .start()
+    }
+
+    private fun dismissActiveDialogs() {
+        try {
+            activeSettingsDialog?.dismiss()
+        } catch (e: Exception) {}
+        activeSettingsDialog = null
+        try {
+            activeDialog?.dismiss()
+        } catch (e: Exception) {}
+        activeDialog = null
+    }
+
     override fun onResume() {
         super.onResume()
         val curUrl = webView.url
-        if ((curUrl.isNullOrBlank() || curUrl == "about:blank") && activeSettingsDialog?.isShowing != true) {
+        val isBusy = connectJob?.isActive == true || subnetScanJob?.isActive == true
+        val hasDialog = activeSettingsDialog?.isShowing == true || activeDialog?.isShowing == true
+        if ((curUrl.isNullOrBlank() || curUrl == "about:blank") && !isBusy && !hasDialog) {
             val savedLocal = prefs.getString(KEY_LOCAL_IP, "") ?: ""
             val savedTs = prefs.getString(KEY_TS_DOMAIN, "") ?: ""
             if (savedLocal.isNotBlank() || savedTs.isNotBlank()) {
@@ -248,6 +388,8 @@ class MainActivity : AppCompatActivity() {
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun setupWebView() {
+        webView.setBackgroundColor(ContextCompat.getColor(this, R.color.background))
+
         val s = webView.settings
         s.javaScriptEnabled = true
         s.domStorageEnabled = true
@@ -265,21 +407,44 @@ class MainActivity : AppCompatActivity() {
         webView.addJavascriptInterface(AndroidBridge(this), "AndroidBridge")
 
         webView.setDownloadListener { url, _, _, _, _ ->
-            openExternalIntent(url)
+            if (!url.isNullOrBlank()) {
+                openExternalIntent(url)
+            }
         }
 
         webView.webChromeClient = object : WebChromeClient() {
             override fun onPermissionRequest(request: PermissionRequest?) {
-                request?.let {
-                    if (!isAllowedTarsOrigin(it.origin)) {
-                        it.deny()
-                        return
+                val req = request ?: return
+                runOnUiThread {
+                    if (isFinishing || isDestroyed || !isAllowedTarsOrigin(req.origin)) {
+                        try {
+                            req.deny()
+                        } catch (e: Exception) {}
+                        return@runOnUiThread
                     }
-                    val allowed = it.resources.filter { r -> r == PermissionRequest.RESOURCE_AUDIO_CAPTURE }.toTypedArray()
-                    if (allowed.isNotEmpty()) {
-                        it.grant(allowed)
+                    val allowed = req.resources
+                        .filter { r -> r == PermissionRequest.RESOURCE_AUDIO_CAPTURE }
+                        .toTypedArray()
+                    if (allowed.isEmpty()) {
+                        try {
+                            req.deny()
+                        } catch (e: Exception) {}
+                        return@runOnUiThread
+                    }
+                    val hasMic = ContextCompat.checkSelfPermission(
+                        this@MainActivity,
+                        Manifest.permission.RECORD_AUDIO
+                    ) == PackageManager.PERMISSION_GRANTED
+                    if (hasMic) {
+                        try {
+                            req.grant(allowed)
+                        } catch (e: Exception) {}
                     } else {
-                        it.deny()
+                        try {
+                            pendingWebPermissionRequest?.deny()
+                        } catch (e: Exception) {}
+                        pendingWebPermissionRequest = req
+                        audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                     }
                 }
             }
@@ -287,7 +452,7 @@ class MainActivity : AppCompatActivity() {
             override fun onProgressChanged(view: WebView?, newProgress: Int) {
                 if (newProgress >= 85) {
                     pageLoadWatchdogJob?.cancel()
-                    loadingLayout.visibility = View.GONE
+                    hideLoadingOverlay()
                     swipeRefresh.isRefreshing = false
                 }
             }
@@ -297,20 +462,24 @@ class MainActivity : AppCompatActivity() {
                 filePathCallback: ValueCallback<Array<Uri>>?,
                 fileChooserParams: FileChooserParams?
             ): Boolean {
-                this@MainActivity.filePathCallback?.onReceiveValue(null)
+                try {
+                    this@MainActivity.filePathCallback?.onReceiveValue(null)
+                } catch (e: Exception) {}
                 this@MainActivity.filePathCallback = filePathCallback
 
                 val intent = fileChooserParams?.createIntent() ?: Intent(Intent.ACTION_GET_CONTENT).apply {
                     type = "*/*"
                     addCategory(Intent.CATEGORY_OPENABLE)
                 }
-                try {
+                return try {
                     fileChooserLauncher.launch(intent)
-                    return true
+                    true
                 } catch (e: Exception) {
-                    this@MainActivity.filePathCallback?.onReceiveValue(null)
+                    try {
+                        this@MainActivity.filePathCallback?.onReceiveValue(null)
+                    } catch (e2: Exception) {}
                     this@MainActivity.filePathCallback = null
-                    return false
+                    false
                 }
             }
 
@@ -322,17 +491,36 @@ class MainActivity : AppCompatActivity() {
             ): Boolean {
                 val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
                 val tempWebView = WebView(this@MainActivity)
+                var destroyed = false
+                val destroyTemp = Runnable {
+                    if (!destroyed) {
+                        destroyed = true
+                        try {
+                            tempWebView.stopLoading()
+                            tempWebView.webViewClient = WebViewClient()
+                            tempWebView.destroy()
+                        } catch (e: Exception) {}
+                    }
+                }
+                mainHandler.postDelayed(destroyTemp, 5000L)
                 tempWebView.webViewClient = object : WebViewClient() {
                     override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-                        val url = request?.url?.toString() ?: return false
-                        openExternalIntent(url)
+                        val url = request?.url?.toString()
+                        if (!url.isNullOrBlank()) {
+                            openExternalIntent(url)
+                        }
+                        mainHandler.removeCallbacks(destroyTemp)
+                        mainHandler.post(destroyTemp)
                         return true
                     }
 
                     @Deprecated("Deprecated in Java")
                     override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean {
-                        if (url == null) return false
-                        openExternalIntent(url)
+                        if (!url.isNullOrBlank()) {
+                            openExternalIntent(url)
+                        }
+                        mainHandler.removeCallbacks(destroyTemp)
+                        mainHandler.post(destroyTemp)
                         return true
                     }
                 }
@@ -350,22 +538,26 @@ class MainActivity : AppCompatActivity() {
                 } else {
                     handler?.cancel()
                     pageLoadWatchdogJob?.cancel()
-                    loadingLayout.visibility = View.GONE
+                    hideLoadingOverlay(immediate = true)
                     swipeRefresh.isRefreshing = false
-                    Toast.makeText(
-                        this@MainActivity,
-                        "Certificado HTTPS no verificado. Escanea el codigo QR en tu PC para vincular el certificado local.",
-                        Toast.LENGTH_LONG
-                    ).show()
-                    showConnectionFailedDialog(error?.url ?: "")
+                    if (!isFinishing && !isDestroyed) {
+                        Toast.makeText(
+                            this@MainActivity,
+                            "Certificado HTTPS no verificado. Escanea el codigo QR en tu PC para vincular el certificado local.",
+                            Toast.LENGTH_LONG
+                        ).show()
+                        showConnectionFailedDialog(error?.url ?: "")
+                    }
                 }
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
-                CookieManager.getInstance().flush()
+                try {
+                    CookieManager.getInstance().flush()
+                } catch (e: Exception) {}
                 pageLoadWatchdogJob?.cancel()
-                loadingLayout.visibility = View.GONE
+                hideLoadingOverlay()
                 swipeRefresh.isRefreshing = false
             }
 
@@ -376,7 +568,7 @@ class MainActivity : AppCompatActivity() {
 
             @Deprecated("Deprecated in Java")
             override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean {
-                if (url == null) return false
+                if (url.isNullOrBlank()) return false
                 return handleUriNavigation(Uri.parse(url))
             }
 
@@ -385,7 +577,7 @@ class MainActivity : AppCompatActivity() {
                 super.onReceivedError(view, errorCode, description, failingUrl)
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
                     pageLoadWatchdogJob?.cancel()
-                    loadingLayout.visibility = View.GONE
+                    hideLoadingOverlay(immediate = true)
                     swipeRefresh.isRefreshing = false
                     showConnectionFailedDialog(failingUrl ?: "")
                 }
@@ -396,7 +588,7 @@ class MainActivity : AppCompatActivity() {
                 super.onReceivedError(view, request, error)
                 if (request?.isForMainFrame == true) {
                     pageLoadWatchdogJob?.cancel()
-                    loadingLayout.visibility = View.GONE
+                    hideLoadingOverlay(immediate = true)
                     swipeRefresh.isRefreshing = false
                     showConnectionFailedDialog(request.url?.toString() ?: "")
                 }
@@ -416,7 +608,11 @@ class MainActivity : AppCompatActivity() {
         return if (clean.startsWith("/")) {
             try {
                 val baseUri = Uri.parse(currentBase)
-                "${baseUri.scheme}://${baseUri.authority}$clean"
+                if (!baseUri.scheme.isNullOrBlank() && !baseUri.authority.isNullOrBlank()) {
+                    "${baseUri.scheme}://${baseUri.authority}$clean"
+                } else {
+                    clean
+                }
             } catch (e: Exception) {
                 clean
             }
@@ -426,9 +622,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openExternalIntent(rawUrl: String) {
+        if (isFinishing || isDestroyed) return
         val url = resolveAbsoluteUrl(rawUrl)
         val parsed = try { Uri.parse(url) } catch (e: Exception) { return }
-        val scheme = parsed.scheme?.lowercase() ?: return
+        val scheme = parsed.scheme?.lowercase(Locale.US) ?: return
         if (scheme != "https" && scheme != "http") {
             return
         }
@@ -457,21 +654,21 @@ class MainActivity : AppCompatActivity() {
 
     private fun handleUriNavigation(uri: Uri): Boolean {
         val urlStr = uri.toString()
-        val scheme = uri.scheme?.lowercase() ?: return false
+        val scheme = uri.scheme?.lowercase(Locale.US) ?: return false
         if (scheme == "intent") {
             // Bloquear Intent Redirection (F-19): solo permitir browsable https sin component ni selector
-            try {
+            return try {
                 val intent = Intent.parseUri(urlStr, Intent.URI_INTENT_SCHEME)
                 intent.addCategory(Intent.CATEGORY_BROWSABLE)
                 intent.component = null
                 intent.selector = null
-                val dataScheme = intent.data?.scheme?.lowercase()
+                val dataScheme = intent.data?.scheme?.lowercase(Locale.US)
                 if (dataScheme == "https") {
                     startActivity(intent)
                 }
-                return true
+                true
             } catch (e: Exception) {
-                return true
+                true
             }
         }
         if (urlStr.endsWith(".apk") || uri.path?.contains("/api/download") == true) {
@@ -515,59 +712,69 @@ class MainActivity : AppCompatActivity() {
             ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
         }
         if (needed.isNotEmpty()) {
-            ActivityCompat.requestPermissions(
-                this,
-                needed.toTypedArray(),
-                RECORD_AUDIO_PERMISSION_CODE
-            )
+            initialPermissionsLauncher.launch(needed.toTypedArray())
         }
     }
 
     inner class AndroidBridge(private val context: Context) {
         @JavascriptInterface
-        fun showNotification(title: String, message: String) {
+        fun showNotification(title: String?, message: String?) {
+            val safeTitle = title ?: ""
+            val safeMessage = message ?: ""
             runOnUiThread {
-                triggerNativeNotification(title, message)
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                triggerNativeNotification(safeTitle, safeMessage)
             }
         }
 
         @JavascriptInterface
         fun clearNotifications() {
             runOnUiThread {
-                val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-                notificationManager.cancelAll()
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                try {
+                    val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                    notificationManager.cancel(TARS_MSG_NOTIFICATION_ID)
+                } catch (e: Exception) {}
             }
         }
 
         @JavascriptInterface
         fun isNotificationPermissionGranted(): Boolean {
-            val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            if (!notificationManager.areNotificationsEnabled()) {
-                return false
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                val channel = notificationManager.getNotificationChannel("tars_messages_channel")
-                if (channel != null && channel.importance == NotificationManager.IMPORTANCE_NONE) {
+            return try {
+                val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                if (!notificationManager.areNotificationsEnabled()) {
                     return false
                 }
-            }
-            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-            } else {
-                true
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    val channel = notificationManager.getNotificationChannel("tars_messages_channel")
+                    if (channel != null && channel.importance == NotificationManager.IMPORTANCE_NONE) {
+                        return false
+                    }
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    ContextCompat.checkSelfPermission(
+                        this@MainActivity,
+                        Manifest.permission.POST_NOTIFICATIONS
+                    ) == PackageManager.PERMISSION_GRANTED
+                } else {
+                    true
+                }
+            } catch (e: Exception) {
+                false
             }
         }
 
         @JavascriptInterface
         fun requestNotificationPermission() {
             runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                        ActivityCompat.requestPermissions(
+                    if (ContextCompat.checkSelfPermission(
                             this@MainActivity,
-                            arrayOf(Manifest.permission.POST_NOTIFICATIONS),
-                            RECORD_AUDIO_PERMISSION_CODE + 1
-                        )
+                            Manifest.permission.POST_NOTIFICATIONS
+                        ) != PackageManager.PERMISSION_GRANTED
+                    ) {
+                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                     }
                 }
             }
@@ -576,6 +783,7 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun openNotificationSettings() {
             runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
                 try {
                     val intent = Intent().apply {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -603,12 +811,17 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun isSpeechAvailable(): Boolean {
-            return SpeechRecognizer.isRecognitionAvailable(context)
+            return try {
+                SpeechRecognizer.isRecognitionAvailable(context)
+            } catch (e: Exception) {
+                false
+            }
         }
 
         @JavascriptInterface
         fun startWakeWord(): Boolean {
             runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
                 startNativeWakeWord()
             }
             return true
@@ -617,28 +830,34 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun stopWakeWord(): Boolean {
             runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
                 stopNativeWakeWord()
             }
             return true
         }
 
         @JavascriptInterface
-        fun openUrl(url: String) {
+        fun openUrl(url: String?) {
+            val safeUrl = url ?: return
             runOnUiThread {
-                openExternalIntent(url)
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                openExternalIntent(safeUrl)
             }
         }
 
         @JavascriptInterface
-        fun downloadFile(url: String, filename: String) {
+        fun downloadFile(url: String?, filename: String?) {
+            val safeUrl = url ?: return
             runOnUiThread {
-                openExternalIntent(url)
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                openExternalIntent(safeUrl)
             }
         }
 
         @JavascriptInterface
         fun acquireCallWakeLock() {
             runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
                 acquireCallWakeLockInternal()
             }
         }
@@ -646,6 +865,7 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun releaseCallWakeLock() {
             runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
                 releaseCallWakeLockInternal()
             }
         }
@@ -654,6 +874,7 @@ class MainActivity : AppCompatActivity() {
         fun setCallSpeakerphone(enabled: Boolean): Boolean {
             callSpeakerEnabled = enabled
             runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
                 configureCallAudioRouting(active = true, preferSpeaker = enabled)
             }
             return callSpeakerEnabled
@@ -667,6 +888,7 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun openQrScanner() {
             runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
                 launchQrScanner()
             }
         }
@@ -674,6 +896,7 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun openConnectionSettings() {
             runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
                 showSettingsDialog(isFirstRun = false)
             }
         }
@@ -681,6 +904,12 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun clearConnectionData() {
             runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                pageLoadWatchdogJob?.cancel()
+                connectJob?.cancel()
+                subnetScanJob?.cancel()
+                releaseCallWakeLockInternal()
+                TarsSyncService.stopService(this@MainActivity)
                 prefs.edit()
                     .remove(KEY_LOCAL_IP)
                     .remove(KEY_TS_DOMAIN)
@@ -689,10 +918,12 @@ class MainActivity : AppCompatActivity() {
                     .remove(TarsTlsPinning.KEY_CERT_FP)
                     .apply()
                 try {
-                    android.webkit.CookieManager.getInstance().removeAllCookies(null)
-                    android.webkit.WebStorage.getInstance().deleteAllData()
+                    CookieManager.getInstance().removeAllCookies(null)
+                    CookieManager.getInstance().flush()
+                    WebStorage.getInstance().deleteAllData()
                 } catch (e: Exception) {}
                 webView.loadUrl("about:blank")
+                hideLoadingOverlay(immediate = true)
                 showSettingsDialog(isFirstRun = true)
             }
         }
@@ -713,6 +944,7 @@ class MainActivity : AppCompatActivity() {
             if (callWakeLock?.isHeld == false) {
                 callWakeLock?.acquire(10 * 60 * 1000L)
             }
+            isCallWakeLockActive = true
             configureCallAudioRouting(active = true, preferSpeaker = null)
             TarsSyncService.setCallActive(this, true)
         } catch (e: Exception) {}
@@ -723,8 +955,11 @@ class MainActivity : AppCompatActivity() {
             if (callWakeLock?.isHeld == true) {
                 callWakeLock?.release()
             }
-            configureCallAudioRouting(active = false, preferSpeaker = null)
-            TarsSyncService.setCallActive(this, false)
+            if (isCallWakeLockActive) {
+                isCallWakeLockActive = false
+                configureCallAudioRouting(active = false, preferSpeaker = null)
+                TarsSyncService.setCallActive(this, false)
+            }
         } catch (e: Exception) {}
     }
 
@@ -795,14 +1030,19 @@ class MainActivity : AppCompatActivity() {
                 override fun onBufferReceived(buffer: ByteArray?) {}
                 override fun onEndOfSpeech() {}
                 override fun onError(error: Int) {
-                    if (isWakeWordListening) {
+                    if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
+                        isWakeWordListening = false
+                        return
+                    }
+                    if (isWakeWordListening && !isFinishing && !isDestroyed) {
+                        val backoffMs = if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) 900L else 500L
                         mainHandler.postDelayed({
-                            if (isWakeWordListening) {
+                            if (isWakeWordListening && !isFinishing && !isDestroyed) {
                                 try {
                                     speechRecognizer?.startListening(recognitionIntent)
                                 } catch (e: Exception) {}
                             }
-                        }, 500)
+                        }, backoffMs)
                     }
                 }
                 override fun onResults(results: Bundle?) {
@@ -824,42 +1064,56 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun handleSpeechRecognition(matches: ArrayList<String>?, isFinal: Boolean) {
-        if (matches.isNullOrEmpty() || !isWakeWordListening) return
+        if (matches.isNullOrEmpty() || !isWakeWordListening || isFinishing || isDestroyed) return
         for (phrase in matches) {
-            val lower = phrase.lowercase().trim()
-            val regex = Regex("""\b(?:hola\s+|che\s+|oye\s+|ey\s+)?(?:tars|tas|tar|tor|star|task)\b(.*)""", RegexOption.IGNORE_CASE)
-            val match = regex.find(lower)
+            val lower = phrase.lowercase(Locale.ROOT).trim()
+            val match = WAKE_WORD_REGEX.find(lower)
             if (match != null) {
                 val command = match.groupValues.getOrNull(1)?.trim() ?: ""
                 val quoted = JSONObject.quote(command)
                 stopNativeWakeWord()
                 webView.post {
-                    webView.evaluateJavascript("window.onNativeWakeWordDetected($quoted);", null)
+                    if (!isFinishing && !isDestroyed) {
+                        webView.evaluateJavascript("window.onNativeWakeWordDetected($quoted);", null)
+                    }
                 }
                 return
             }
         }
         if (isFinal && isWakeWordListening) {
             mainHandler.postDelayed({
-                if (isWakeWordListening) {
+                if (isWakeWordListening && !isFinishing && !isDestroyed) {
                     try {
                         speechRecognizer?.startListening(recognitionIntent)
                     } catch (e: Exception) {}
                 }
-            }, 350)
+            }, 350L)
         }
     }
 
     private fun startNativeWakeWord() {
+        val hasMic = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!hasMic) {
+            isWakeWordListening = false
+            pendingWakeWordAfterPermission = true
+            audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            return
+        }
         isWakeWordListening = true
         initNativeSpeechRecognizer()
         try {
             speechRecognizer?.startListening(recognitionIntent)
-        } catch (e: Exception) {}
+        } catch (e: Exception) {
+            isWakeWordListening = false
+        }
     }
 
     private fun stopNativeWakeWord() {
         isWakeWordListening = false
+        pendingWakeWordAfterPermission = false
         try {
             speechRecognizer?.stopListening()
         } catch (e: Exception) {}
@@ -867,8 +1121,17 @@ class MainActivity : AppCompatActivity() {
 
     private fun triggerNativeNotification(title: String, message: String) {
         try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                val granted = ContextCompat.checkSelfPermission(
+                    this,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) == PackageManager.PERMISSION_GRANTED
+                if (!granted) return
+            }
+
             val channelId = "tars_messages_channel"
             val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (!notificationManager.areNotificationsEnabled()) return
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 val channel = NotificationChannel(
@@ -935,10 +1198,10 @@ class MainActivity : AppCompatActivity() {
         val lastWorking = normalizeUrl(prefs.getString(KEY_LAST_WORKING_URL, "") ?: "")
 
         pageLoadWatchdogJob?.cancel()
-        loadingLayout.visibility = View.VISIBLE
-        loadingText.text = getString(R.string.connecting)
+        connectJob?.cancel()
+        showLoadingOverlay(getString(R.string.connecting))
 
-        activityScope.launch {
+        connectJob = activityScope.launch {
             val chosenUrl = withContext(Dispatchers.IO) {
                 val candidates = mutableListOf<String>()
                 if (targetLocal.isNotBlank()) candidates.add(targetLocal)
@@ -949,7 +1212,8 @@ class MainActivity : AppCompatActivity() {
 
                 val deferredProbes = candidates.map { url ->
                     async {
-                        val isLocal = url.contains("192.168.") || url.contains("10.") || url.contains("172.") || url.contains("127.0.0.1")
+                        val host = try { Uri.parse(url).host } catch (e: Exception) { null }
+                        val isLocal = TarsTlsPinning.isPrivateLanHost(host)
                         val timeout = if (isLocal) 900 else 1500
                         if (testEndpointReachable(url, timeoutMs = timeout)) url else null
                     }
@@ -963,11 +1227,11 @@ class MainActivity : AppCompatActivity() {
                 reachable.first()
             }
 
+            if (isFinishing || isDestroyed) return@launch
+
             if (chosenUrl != null && chosenUrl.isNotBlank()) {
                 prefs.edit().putString(KEY_LAST_WORKING_URL, chosenUrl).apply()
-                try {
-                    TarsSyncService.startService(this@MainActivity)
-                } catch (e: Exception) {}
+                TarsSyncService.startService(this@MainActivity)
                 val savedToken = prefs.getString(KEY_AUTH_TOKEN, "") ?: ""
                 val urlWithToken = if (savedToken.isNotBlank() && !chosenUrl.contains("token=")) {
                     "${chosenUrl.trimEnd('/')}/?token=${Uri.encode(savedToken)}"
@@ -977,7 +1241,7 @@ class MainActivity : AppCompatActivity() {
                 webView.loadUrl(urlWithToken)
                 startPageLoadWatchdog(chosenUrl)
             } else {
-                loadingLayout.visibility = View.GONE
+                hideLoadingOverlay(immediate = true)
                 showConnectionFailedDialog(if (targetLocal.isNotBlank()) targetLocal else targetTs)
             }
         }
@@ -986,9 +1250,10 @@ class MainActivity : AppCompatActivity() {
     private fun startPageLoadWatchdog(targetUrl: String) {
         pageLoadWatchdogJob?.cancel()
         pageLoadWatchdogJob = activityScope.launch {
-            kotlinx.coroutines.delay(4500)
+            delay(4500L)
+            if (isFinishing || isDestroyed) return@launch
             if (loadingLayout.visibility == View.VISIBLE) {
-                loadingLayout.visibility = View.GONE
+                hideLoadingOverlay(immediate = true)
                 swipeRefresh.isRefreshing = false
                 val curUrl = webView.url ?: ""
                 if (curUrl.isBlank() || curUrl == "about:blank") {
@@ -1000,19 +1265,20 @@ class MainActivity : AppCompatActivity() {
 
     private fun showConnectionFailedDialog(failedUrl: String) {
         if (isFinishing || isDestroyed) return
+        dismissActiveDialogs()
 
-        val cleanFailed = if (failedUrl.isNotBlank()) failedUrl else "el servidor"
+        val displayFailed = failedUrl.substringBefore("?").trim().ifBlank { "servidor" }
         val options = arrayOf(
             "Escanear codigo QR de la PC (recomendado)",
             "Escanear red Wi-Fi automaticamente",
             "Ingresar IP o dominio manualmente"
         )
 
-        MaterialAlertDialogBuilder(this)
-            .setTitle("Error al conectar con TARS")
-            .setMessage("No se pudo conectar a $cleanFailed.\nElige como reconectar:")
+        activeDialog = MaterialAlertDialogBuilder(this)
+            .setTitle("Sin conexion: $displayFailed")
             .setItems(options) { dialog, which ->
                 dialog.dismiss()
+                activeDialog = null
                 when (which) {
                     0 -> launchQrScanner()
                     1 -> autoScanWifiAndConnect()
@@ -1021,12 +1287,14 @@ class MainActivity : AppCompatActivity() {
             }
             .setPositiveButton("Reintentar") { dialog, _ ->
                 dialog.dismiss()
+                activeDialog = null
                 val savedLocal = prefs.getString(KEY_LOCAL_IP, "") ?: ""
                 val savedTs = prefs.getString(KEY_TS_DOMAIN, "") ?: ""
                 connectToBestNetwork(savedLocal, savedTs)
             }
             .setNegativeButton("Ajustes") { dialog, _ ->
                 dialog.dismiss()
+                activeDialog = null
                 showSettingsDialog(isFirstRun = false)
             }
             .setCancelable(false)
@@ -1048,21 +1316,20 @@ class MainActivity : AppCompatActivity() {
             showSettingsDialog(isFirstRun = false)
             return
         }
-        loadingLayout.visibility = View.VISIBLE
-        loadingText.text = "Escaneando red Wi-Fi..."
+        showLoadingOverlay("Escaneando red Wi-Fi...")
         val baseSubnet = localIp.substringBeforeLast(".") + "."
 
         scanSubnetForTars(
             baseSubnet,
             onFound = { foundUrl ->
-                loadingLayout.visibility = View.GONE
+                hideLoadingOverlay(immediate = true)
                 Toast.makeText(this@MainActivity, "TARS encontrado: $foundUrl", Toast.LENGTH_SHORT).show()
                 saveAndConnect(foundUrl, prefs.getString(KEY_TS_DOMAIN, "") ?: "")
             },
             onFinished = { found ->
                 if (!found) {
-                    loadingLayout.visibility = View.GONE
-                    Toast.makeText(this@MainActivity, "No se encontró ningún TARS activo en $baseSubnet*", Toast.LENGTH_LONG).show()
+                    hideLoadingOverlay(immediate = true)
+                    Toast.makeText(this@MainActivity, "No se encontro ningun TARS activo en $baseSubnet*", Toast.LENGTH_LONG).show()
                     showConnectionFailedDialog("la red $baseSubnet*")
                 }
             }
@@ -1118,7 +1385,7 @@ class MainActivity : AppCompatActivity() {
                 for (addr in intf.inetAddresses) {
                     if (!addr.isLoopbackAddress && addr is Inet4Address) {
                         val host = addr.hostAddress ?: ""
-                        if (host.startsWith("192.168.") || host.startsWith("10.") || host.startsWith("172.")) {
+                        if (TarsTlsPinning.isPrivateLanHost(host)) {
                             return host
                         }
                     }
@@ -1129,7 +1396,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun scanSubnetForTars(baseSubnet: String, onFound: (String) -> Unit, onFinished: (Boolean) -> Unit) {
-        activityScope.launch(Dispatchers.IO) {
+        subnetScanJob?.cancel()
+        subnetScanJob = activityScope.launch(Dispatchers.IO) {
             var found = false
             val candidateIps = (1..254).map { "$baseSubnet$it" }
             val sortedIps = candidateIps.sortedBy { ip ->
@@ -1143,7 +1411,7 @@ class MainActivity : AppCompatActivity() {
             }
 
             for (chunk in sortedIps.chunked(25)) {
-                if (found) break
+                if (!isActive || found) break
                 val jobs = chunk.map { ip ->
                     async {
                         val testUrl = "https://$ip:8443"
@@ -1161,18 +1429,27 @@ class MainActivity : AppCompatActivity() {
                 if (detected != null) {
                     found = true
                     withContext(Dispatchers.Main) {
-                        onFound(detected)
+                        if (!isFinishing && !isDestroyed) {
+                            onFound(detected)
+                        }
                     }
                     break
                 }
             }
-            withContext(Dispatchers.Main) {
-                onFinished(found)
+            if (isActive) {
+                withContext(Dispatchers.Main) {
+                    if (!isFinishing && !isDestroyed) {
+                        onFinished(found)
+                    }
+                }
             }
         }
     }
 
     private fun showSettingsDialog(isFirstRun: Boolean = false) {
+        if (isFinishing || isDestroyed) return
+        dismissActiveDialogs()
+
         val inflater = LayoutInflater.from(this)
         val dialogView = inflater.inflate(R.layout.dialog_settings, null)
         val editLocal = dialogView.findViewById<EditText>(R.id.editLocalIp)
@@ -1217,19 +1494,13 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
-        if (isFirstRun && editLocal.text.isBlank()) {
-            dialogView.postDelayed({
-                btnScan?.performClick()
-            }, 400)
-        }
-
         val builder = MaterialAlertDialogBuilder(this)
             .setTitle(R.string.settings_title)
             .setView(dialogView)
             .setCancelable(!isFirstRun)
             .setPositiveButton(R.string.btn_save) { dialog, _ ->
-                val newLocal = editLocal.text.toString().trim()
-                val newTs = editTs.text.toString().trim()
+                val newLocal = editLocal.text?.toString()?.trim() ?: ""
+                val newTs = editTs.text?.toString()?.trim() ?: ""
 
                 prefs.edit()
                     .putString(KEY_LOCAL_IP, newLocal)
@@ -1237,7 +1508,12 @@ class MainActivity : AppCompatActivity() {
                     .apply()
 
                 dialog.dismiss()
+                activeSettingsDialog = null
                 connectToBestNetwork(newLocal, newTs)
+            }
+            .setOnDismissListener {
+                subnetScanJob?.cancel()
+                activeSettingsDialog = null
             }
 
         if (!isFirstRun) {
@@ -1247,12 +1523,23 @@ class MainActivity : AppCompatActivity() {
         }
 
         activeSettingsDialog = builder.show()
+
+        if (isFirstRun && editLocal.text.isNullOrBlank()) {
+            mainHandler.postDelayed({
+                if (!isFinishing && !isDestroyed && activeSettingsDialog?.isShowing == true) {
+                    btnScan?.performClick()
+                }
+            }, 400L)
+        }
     }
 
     private fun showExitOrSettingsDialog() {
-        MaterialAlertDialogBuilder(this)
+        if (isFinishing || isDestroyed) return
+        dismissActiveDialogs()
+
+        activeDialog = MaterialAlertDialogBuilder(this)
             .setTitle("TARS")
-            .setMessage("¿Deseas salir o reconfigurar las direcciones de red?")
+            .setMessage("Deseas salir o reconfigurar las direcciones de red?")
             .setPositiveButton("Salir") { _, _ ->
                 finish()
             }
@@ -1260,17 +1547,43 @@ class MainActivity : AppCompatActivity() {
                 showSettingsDialog(isFirstRun = false)
             }
             .setNegativeButton("Continuar", null)
+            .setOnDismissListener {
+                activeDialog = null
+            }
             .show()
     }
 
     override fun onDestroy() {
-        super.onDestroy()
         pageLoadWatchdogJob?.cancel()
+        connectJob?.cancel()
+        subnetScanJob?.cancel()
         activityScope.cancel()
+        mainHandler.removeCallbacksAndMessages(null)
+        dismissActiveDialogs()
+        try {
+            pendingWebPermissionRequest?.deny()
+        } catch (e: Exception) {}
+        pendingWebPermissionRequest = null
+        try {
+            filePathCallback?.onReceiveValue(null)
+        } catch (e: Exception) {}
+        filePathCallback = null
         releaseCallWakeLockInternal()
         stopNativeWakeWord()
         try {
             speechRecognizer?.destroy()
         } catch (e: Exception) {}
+        speechRecognizer = null
+        try {
+            if (::webView.isInitialized) {
+                webView.stopLoading()
+                webView.removeJavascriptInterface("AndroidBridge")
+                webView.webChromeClient = null
+                webView.webViewClient = WebViewClient()
+                (webView.parent as? ViewGroup)?.removeView(webView)
+                webView.destroy()
+            }
+        } catch (e: Exception) {}
+        super.onDestroy()
     }
 }

@@ -86,7 +86,7 @@ class PipeWireVoiceBridge:
         if missing:
             raise RuntimeError(f"Herramientas de audio faltantes en PATH: {', '.join(missing)}")
 
-    def _run_pactl(self, args: List[str], check: bool = True) -> subprocess.CompletedProcess:
+    def _run_pactl(self, args: List[str], check: bool = True, timeout: float = 5.0) -> subprocess.CompletedProcess:
         cmd = ["pactl", *args]
         return subprocess.run(
             cmd,
@@ -94,6 +94,7 @@ class PipeWireVoiceBridge:
             text=True,
             env=self._env,
             check=check,
+            timeout=timeout,
         )
 
     def _pactl_json(self, args: List[str]):
@@ -281,7 +282,7 @@ class PipeWireVoiceBridge:
                     moved_sink_inputs.append(idx)
                     logger.info("sink-input %d movido a %s", idx, self.speaker_sink_name)
                 except subprocess.CalledProcessError as exc:
-                    logger.warning("No se pudo mover sink-input %d: %s", idx, exc.stderr.strip())
+                    logger.warning("No se pudo mover sink-input %d: %s", idx, (exc.stderr or "").strip())
 
             for source_output in self._pactl_json(["list", "source-outputs"]):
                 idx = source_output.get("index")
@@ -302,7 +303,7 @@ class PipeWireVoiceBridge:
                     moved_source_outputs.append(idx)
                     logger.info("source-output %d movido a %s", idx, self.mic_source_name)
                 except subprocess.CalledProcessError as exc:
-                    logger.warning("No se pudo mover source-output %d: %s", idx, exc.stderr.strip())
+                    logger.warning("No se pudo mover source-output %d: %s", idx, (exc.stderr or "").strip())
 
             return {
                 "moved_sink_inputs": moved_sink_inputs,
@@ -352,7 +353,7 @@ class PipeWireVoiceBridge:
                     proc.stdin.write(pcm_bytes)
                     proc.stdin.flush()
                     return True
-                except (BrokenPipeError, OSError) as exc:
+                except (BrokenPipeError, OSError, ValueError) as exc:
                     logger.warning("Error escribiendo chunk en pacat (intento %d): %s", attempt + 1, exc)
                     self._terminate_process(self._pacat_proc)
                     self._pacat_proc = None
@@ -420,7 +421,13 @@ class PipeWireVoiceBridge:
             env=self._env,
         )
         with self._lock:
+            prev_async = self._async_parec_proc
             self._async_parec_proc = proc
+        if prev_async is not None and prev_async is not proc and prev_async.returncode is None:
+            try:
+                prev_async.terminate()
+            except Exception:
+                pass
         try:
             assert proc.stdout is not None
             while self._active:
@@ -435,16 +442,18 @@ class PipeWireVoiceBridge:
             if proc.returncode is None:
                 try:
                     proc.terminate()
-                except ProcessLookupError:
+                except (ProcessLookupError, OSError):
                     pass
                 try:
                     await asyncio.wait_for(proc.wait(), timeout=1.0)
                 except asyncio.TimeoutError:
                     try:
                         proc.kill()
-                        await proc.wait()
-                    except ProcessLookupError:
+                        await asyncio.wait_for(proc.wait(), timeout=1.0)
+                    except Exception:
                         pass
+                except Exception:
+                    pass
 
     @staticmethod
     def _terminate_process(proc: Optional[subprocess.Popen]) -> None:

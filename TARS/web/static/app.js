@@ -187,30 +187,79 @@ function triggerFileDownload(url, filename) {
     }
 }
 
+function copyTextToClipboard(text) {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        return navigator.clipboard.writeText(text);
+    }
+    return new Promise((resolve, reject) => {
+        try {
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            ta.setAttribute('readonly', '');
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.select();
+            const ok = document.execCommand('copy');
+            document.body.removeChild(ta);
+            if (ok) resolve();
+            else reject(new Error('copy_failed'));
+        } catch (err) {
+            reject(err);
+        }
+    });
+}
+
+function renderModalLoading(container, message) {
+    if (!container) return;
+    container.innerHTML = `
+        <div class="loading-chats">
+            <div class="loading-spinner" aria-hidden="true"></div>
+            <span>${escapeHtml(String(message || 'Cargando...'))}</span>
+        </div>
+    `;
+}
+
+function renderModalError(container, message, onRetry) {
+    if (!container) return;
+    container.innerHTML = '';
+    const box = document.createElement('div');
+    box.className = 'empty-chats error-state';
+    const msgEl = document.createElement('span');
+    msgEl.innerText = message || 'Error conectando con el servidor';
+    box.appendChild(msgEl);
+    if (typeof onRetry === 'function') {
+        const retryBtn = document.createElement('button');
+        retryBtn.type = 'button';
+        retryBtn.className = 'modal-retry-btn';
+        retryBtn.innerText = 'Reintentar';
+        retryBtn.addEventListener('click', () => onRetry());
+        box.appendChild(retryBtn);
+    }
+    container.appendChild(box);
+}
+
 function showExternalLinkModal(url) {
     let modal = document.getElementById('external-link-modal');
     if (!modal) {
         modal = document.createElement('div');
         modal.id = 'external-link-modal';
         modal.className = 'modal-backdrop';
+        modal.setAttribute('role', 'dialog');
+        modal.setAttribute('aria-modal', 'true');
+        modal.setAttribute('aria-label', 'Enlace externo');
         modal.innerHTML = `
             <div class="modal-card">
                 <div class="modal-header">
                     <h3>Enlace externo</h3>
-                    <button class="modal-close-btn" id="close-ext-link-modal">&times;</button>
+                    <button type="button" class="modal-close-btn" id="close-ext-link-modal" aria-label="Cerrar">&times;</button>
                 </div>
-                <div class="modal-body" style="padding: 16px;">
-                    <p style="margin-bottom: 12px; color: var(--text-secondary, #94a3b8); font-size: 14px;">
-                        Vas a abrir un enlace externo:
-                    </p>
-                    <div id="ext-link-display" style="word-break: break-all; background: rgba(255,255,255,0.06); padding: 10px; border-radius: 8px; font-family: monospace; font-size: 13px; margin-bottom: 16px; color: var(--accent-primary, #60a5fa);"></div>
-                    <div style="display: flex; gap: 10px; flex-wrap: wrap;">
-                        <button id="ext-copy-link-btn" class="modal-btn secondary" style="flex: 1; min-width: 130px; padding: 10px; border-radius: 8px; cursor: pointer;">
-                            Copiar enlace
-                        </button>
-                        <button id="ext-open-link-btn" class="modal-btn primary" style="flex: 1; min-width: 130px; padding: 10px; border-radius: 8px; cursor: pointer;">
-                            Abrir en navegador
-                        </button>
+                <div class="modal-body">
+                    <p class="ext-link-hint">Vas a abrir un enlace externo:</p>
+                    <div id="ext-link-display" class="ext-link-display"></div>
+                    <div class="ext-link-actions">
+                        <button type="button" id="ext-copy-link-btn" class="modal-btn secondary">Copiar enlace</button>
+                        <button type="button" id="ext-open-link-btn" class="modal-btn primary">Abrir en navegador</button>
                     </div>
                 </div>
             </div>
@@ -223,46 +272,60 @@ function showExternalLinkModal(url) {
         modal.addEventListener('click', (e) => {
             if (e.target === modal) modal.classList.remove('active');
         });
+
+        const copyBtn = modal.querySelector('#ext-copy-link-btn');
+        copyBtn.addEventListener('click', async () => {
+            const targetUrl = modal.dataset.url || '';
+            if (!targetUrl) return;
+            try {
+                await copyTextToClipboard(targetUrl);
+                copyBtn.innerText = 'Copiado';
+                setTimeout(() => { copyBtn.innerText = 'Copiar enlace'; }, 2000);
+                if (typeof showWhatsAppToast === 'function') {
+                    showWhatsAppToast('ENLACE COPIADO', 'Pegalo en Chrome para abrirlo.');
+                }
+            } catch (e) {
+                prompt('Copia este enlace:', targetUrl);
+            }
+        });
+
+        const openBtn = modal.querySelector('#ext-open-link-btn');
+        openBtn.addEventListener('click', () => {
+            const targetUrl = modal.dataset.url || '';
+            modal.classList.remove('active');
+            if (!targetUrl) return;
+            try {
+                const isHttp = /^http:\/\//i.test(targetUrl);
+                const scheme = isHttp ? 'http' : 'https';
+                const cleanUrl = targetUrl.replace(/^https?:\/\//i, '');
+                window.location.href = `intent://${cleanUrl}#Intent;scheme=${scheme};action=android.intent.action.VIEW;end;`;
+            } catch (e) {
+                window.location.href = targetUrl;
+            }
+        });
     }
 
+    modal.dataset.url = url || '';
     const display = modal.querySelector('#ext-link-display');
-    if (display) display.innerText = url;
-
-    const copyBtn = modal.querySelector('#ext-copy-link-btn');
-    copyBtn.onclick = async () => {
-        try {
-            await navigator.clipboard.writeText(url);
-            copyBtn.innerText = 'Copiado';
-            setTimeout(() => { copyBtn.innerText = 'Copiar enlace'; }, 2000);
-            if (typeof showWhatsAppToast === 'function') {
-                showWhatsAppToast('ENLACE COPIADO', 'Pegalo en Chrome para abrirlo.');
-            }
-        } catch (e) {
-            prompt('Copia este enlace:', url);
-        }
-    };
-
-    const openBtn = modal.querySelector('#ext-open-link-btn');
-    openBtn.onclick = () => {
-        modal.classList.remove('active');
-        try {
-            const cleanUrl = url.replace(/^https?:\/\//i, '');
-            window.location.href = `intent://${cleanUrl}#Intent;scheme=https;action=android.intent.action.VIEW;end;`;
-        } catch (e) {
-            window.location.href = url;
-        }
-    };
+    if (display) display.innerText = url || '';
 
     modal.classList.add('active');
 }
 
 window.copyCode = function(btn) {
-    const code = btn.closest('.code-block-wrapper').querySelector('code').innerText;
-    navigator.clipboard.writeText(code).then(() => {
+    const wrapper = btn ? btn.closest('.code-block-wrapper') : null;
+    const codeEl = wrapper ? wrapper.querySelector('code') : null;
+    if (!codeEl) return;
+    const code = codeEl.innerText;
+    copyTextToClipboard(code).then(() => {
         const oldText = btn.innerText;
-        btn.innerText = 'Copiado!';
+        btn.innerText = 'Copiado';
         if (navigator.vibrate) navigator.vibrate(30);
         setTimeout(() => { btn.innerText = oldText; }, 2000);
+    }).catch(() => {
+        if (typeof showWhatsAppToast === 'function') {
+            showWhatsAppToast('Portapapeles', 'No se pudo copiar automaticamente.');
+        }
     });
 };
 
@@ -275,7 +338,7 @@ function renderMarkdown(text) {
     let processed = text.replace(codeRegex, (match, lang, code) => {
         const id = '___CODEBLOCK_' + codeBlocks.length + '___';
         const escapedCode = escapeHtml(code.trim());
-        const langLabel = lang ? '<span class="code-lang">' + escapeHtml(lang) + '</span>' : '<span class="code-lang">código</span>';
+        const langLabel = lang ? '<span class="code-lang">' + escapeHtml(lang) + '</span>' : '<span class="code-lang">codigo</span>';
         codeBlocks.push(
             '<div class="code-block-wrapper">' +
                 '<div class="code-header">' +
@@ -310,9 +373,12 @@ function renderMarkdown(text) {
     // 7. Lineas horizontales
     processed = processed.replace(/^---$/gim, '<hr>');
 
-    // 8. Listas simples
+    // 8. Listas simples (agrupadas en <ul>)
     processed = processed.replace(/^\s*[-*]\s+(.*)$/gim, '<li>$1</li>');
     processed = processed.replace(/^\s*\d+\.\s+(.*)$/gim, '<li>$1</li>');
+    processed = processed.replace(/(?:<li>[\s\S]*?<\/li>\n?)+/g, (block) => {
+        return '<ul>' + block.replace(/\n/g, '') + '</ul>';
+    });
 
     // 9. Links markdown [texto](url) y archivos file://
     processed = processed.replace(/\[(.*?)\]\((https?:\/\/[^\)]+)\)/g, (match, label, url) => {
@@ -322,9 +388,11 @@ function renderMarkdown(text) {
         const fname = fpath.split('/').pop() || 'archivo';
         return `<a href="/api/download?path=${encodeURIComponent(fpath)}" download="${escapeHtml(fname)}" class="inline-file-link" title="Descargar archivo">${label} [Descargar]</a>`;
     });
-    // Auto-link URLs sueltas http:// o https://
-    processed = processed.replace(/(^|[^"'>])(https?:\/\/[^\s<>\)]+)/g, (match, prefix, url) => {
-        return `${prefix}<a href="${url}" class="chat-external-link" rel="noopener noreferrer">${url}</a>`;
+    // Auto-link URLs sueltas http:// o https:// (sin capturar puntuacion final)
+    processed = processed.replace(/(^|[^"'>])(https?:\/\/[^\s<>\)]+)/g, (match, prefix, rawUrl) => {
+        const cleanUrl = rawUrl.replace(/[.,;:!?]+$/, '');
+        const trailing = rawUrl.slice(cleanUrl.length);
+        return `${prefix}<a href="${cleanUrl}" class="chat-external-link" rel="noopener noreferrer">${cleanUrl}</a>${trailing}`;
     });
 
     // 10. Parrafos y saltos de linea
@@ -332,15 +400,16 @@ function renderMarkdown(text) {
     processed = processed.replace(/\n/g, '<br>');
     processed = '<p>' + processed + '</p>';
 
-    // Limpieza
+    // Limpieza de etiquetas de bloque envueltas en <p>
     processed = processed.replace(/<p><\/p>/g, '');
     processed = processed.replace(/<p>(<h[2-4]>.*?<\/h[2-4]>)<\/p>/g, '$1');
+    processed = processed.replace(/<p>(<ul>[\s\S]*?<\/ul>)<\/p>/g, '$1');
     processed = processed.replace(/<p>(<div class="code-block-wrapper">[\s\S]*?<\/div>)<\/p>/g, '$1');
     processed = processed.replace(/<p>(<blockquote>[\s\S]*?<\/blockquote>)<\/p>/g, '$1');
 
-    // 11. Restaurar bloques de codigo
+    // 11. Restaurar bloques de codigo (funcion callback evita interpretacion de $& / $1)
     codeBlocks.forEach((block, idx) => {
-        processed = processed.replace('___CODEBLOCK_' + idx + '___', block);
+        processed = processed.replace('___CODEBLOCK_' + idx + '___', () => block);
     });
 
     return processed;
@@ -684,6 +753,7 @@ function appendMessage(sender, text, media = null, audioUrl = null, autoPlay = t
 
     if (audioUrl) {
         const audioBtn = document.createElement('button');
+        audioBtn.type = 'button';
         audioBtn.className = 'audio-player-btn';
         audioBtn.innerHTML = `
             <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
@@ -691,9 +761,9 @@ function appendMessage(sender, text, media = null, audioUrl = null, autoPlay = t
             </svg>
             <span>Escuchar respuesta</span>
         `;
-        audioBtn.onclick = () => {
+        audioBtn.addEventListener('click', () => {
             playAudioUrl(audioUrl, audioBtn);
-        };
+        });
         contentDiv.appendChild(audioBtn);
 
         // Auto-reproducir por voz si corresponde y la voz en celular no está silenciada
@@ -712,8 +782,17 @@ const attachBtn = document.getElementById('attach-btn');
 const fileInput = document.getElementById('file-input');
 const attachmentPreviewBar = document.getElementById('attachment-preview-bar');
 let pendingAttachments = [];
+let previewObjectUrls = [];
+
+function revokePreviewObjectUrls() {
+    previewObjectUrls.forEach((u) => {
+        try { URL.revokeObjectURL(u); } catch (e) {}
+    });
+    previewObjectUrls = [];
+}
 
 function renderAttachmentPreviews() {
+    revokePreviewObjectUrls();
     if (attachBtn) {
         attachBtn.classList.toggle('has-files', pendingAttachments.length > 0);
     }
@@ -732,7 +811,9 @@ function renderAttachmentPreviews() {
         if (file.type && file.type.startsWith('image/')) {
             const img = document.createElement('img');
             img.className = 'attachment-chip-thumb';
-            img.src = URL.createObjectURL(file);
+            const objUrl = URL.createObjectURL(file);
+            previewObjectUrls.push(objUrl);
+            img.src = objUrl;
             chip.appendChild(img);
         } else {
             const icon = document.createElement('span');
@@ -747,7 +828,9 @@ function renderAttachmentPreviews() {
         chip.appendChild(name);
 
         const removeBtn = document.createElement('button');
+        removeBtn.type = 'button';
         removeBtn.className = 'attachment-chip-remove';
+        removeBtn.setAttribute('aria-label', 'Quitar adjunto');
         removeBtn.innerHTML = '&times;';
         removeBtn.addEventListener('click', (e) => {
             e.stopPropagation();
@@ -761,7 +844,10 @@ function renderAttachmentPreviews() {
 }
 
 if (attachBtn && fileInput) {
-    attachBtn.addEventListener('click', () => fileInput.click());
+    attachBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        fileInput.click();
+    });
     fileInput.addEventListener('change', (e) => {
         if (e.target.files && e.target.files.length > 0) {
             for (const f of e.target.files) {
@@ -882,17 +968,33 @@ async function sendTextMessage(text) {
             });
         }
         activeFetchController = null;
-        const data = await resp.json();
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok) {
+            if (cancelProcBtn) cancelProcBtn.classList.remove('active-danger');
+            if (cancelProcLabel) cancelProcLabel.innerText = 'Cortar';
+            appendMessage('assistant', data.error || `Error del servidor (${resp.status}) al enviar el mensaje.`, null, null, false);
+            return;
+        }
         if (data.sent_to_ide) {
             micStatusLabel.innerText = 'Antigravity procesando en PC...';
         } else if (data.reply) {
             appendMessage('assistant', data.reply, data.media, data.audio_url);
             if (cancelProcBtn) cancelProcBtn.classList.remove('active-danger');
+            if (cancelProcLabel) cancelProcLabel.innerText = 'Cortar';
+        } else if (data.error) {
+            appendMessage('assistant', data.error, null, null, false);
+            if (cancelProcBtn) cancelProcBtn.classList.remove('active-danger');
+            if (cancelProcLabel) cancelProcLabel.innerText = 'Cortar';
+        } else {
+            if (cancelProcBtn) cancelProcBtn.classList.remove('active-danger');
+            if (cancelProcLabel) cancelProcLabel.innerText = 'Cortar';
         }
     } catch (err) {
         activeFetchController = null;
+        if (cancelProcBtn) cancelProcBtn.classList.remove('active-danger');
+        if (cancelProcLabel) cancelProcLabel.innerText = 'Cortar';
         if (err && err.name === 'AbortError') return;
-        appendMessage('assistant', 'Error de conexión al enviar el mensaje.');
+        appendMessage('assistant', 'Error de conexion al enviar el mensaje.', null, null, false);
     }
 }
 
@@ -929,7 +1031,16 @@ async function sendAudioBlob(blob) {
             signal: activeFetchController.signal
         });
         activeFetchController = null;
-        const data = await resp.json();
+        const data = await resp.json().catch(() => ({}));
+
+        if (!resp.ok) {
+            if (cancelProcBtn) cancelProcBtn.classList.remove('active-danger');
+            if (cancelProcLabel) cancelProcLabel.innerText = 'Cortar';
+            appendMessage('assistant', data.error || `Error del servidor (${resp.status}) al procesar el audio.`, null, null, false);
+            micStatusLabel.innerText = (typeof isWakeWordActive !== 'undefined' && isWakeWordActive) ? 'Di "Hola TARS" o toca para hablar' : 'Toca para hablar';
+            if (typeof scheduleWakeWordRestart === 'function') scheduleWakeWordRestart(1000);
+            return;
+        }
 
         if (data.user_text) {
             // Reemplazar mensaje de usuario con el texto transcripto
@@ -941,7 +1052,9 @@ async function sendAudioBlob(blob) {
         }
 
         if (data.cancelled) {
-            micStatusLabel.innerText = 'Envío cancelado.';
+            if (cancelProcBtn) cancelProcBtn.classList.remove('active-danger');
+            if (cancelProcLabel) cancelProcLabel.innerText = 'Cortar';
+            micStatusLabel.innerText = 'Envio cancelado.';
             if (typeof scheduleWakeWordRestart === 'function') scheduleWakeWordRestart(1000);
             return;
         }
@@ -953,13 +1066,20 @@ async function sendAudioBlob(blob) {
             appendMessage('assistant', data.reply, data.media, data.audio_url);
             micStatusLabel.innerText = (typeof isWakeWordActive !== 'undefined' && isWakeWordActive) ? 'Di "Hola TARS" o toca para hablar' : 'Toca para hablar';
             if (cancelProcBtn) cancelProcBtn.classList.remove('active-danger');
+            if (cancelProcLabel) cancelProcLabel.innerText = 'Cortar';
+        } else {
+            if (cancelProcBtn) cancelProcBtn.classList.remove('active-danger');
+            if (cancelProcLabel) cancelProcLabel.innerText = 'Cortar';
+            micStatusLabel.innerText = (typeof isWakeWordActive !== 'undefined' && isWakeWordActive) ? 'Di "Hola TARS" o toca para hablar' : 'Toca para hablar';
         }
         if (typeof scheduleWakeWordRestart === 'function') scheduleWakeWordRestart(1000);
     } catch (err) {
         activeFetchController = null;
+        if (cancelProcBtn) cancelProcBtn.classList.remove('active-danger');
+        if (cancelProcLabel) cancelProcLabel.innerText = 'Cortar';
         if (typeof scheduleWakeWordRestart === 'function') scheduleWakeWordRestart(1000);
         if (err && err.name === 'AbortError') return;
-        appendMessage('assistant', 'Error al procesar el audio en la PC.');
+        appendMessage('assistant', 'Error al procesar el audio en la PC.', null, null, false);
         micStatusLabel.innerText = (typeof isWakeWordActive !== 'undefined' && isWakeWordActive) ? 'Di "Hola TARS" o toca para hablar' : 'Toca para hablar';
     }
 }
@@ -1005,7 +1125,8 @@ async function startRecording() {
         micStatusLabel.innerText = 'Escuchando... Toca mic para enviar o Cancelar';
     } catch (err) {
         if (typeof scheduleWakeWordRestart === 'function') scheduleWakeWordRestart(1500);
-        alert('No se pudo acceder al microfono. Asegurate de dar permisos HTTPS en el navegador.');
+        if (micStatusLabel) micStatusLabel.innerText = 'Permiso de microfono requerido';
+        showWhatsAppToast('Microfono bloqueado', 'Habilita el permiso de microfono y HTTPS para grabar voz.');
     }
 }
 
@@ -1057,13 +1178,13 @@ function updateMobileVoiceUI(muted) {
         mobileVoiceToggleBtn.title = 'Voz en celular silenciada (toca para activar)';
         if (mobileVoiceOnIcon) mobileVoiceOnIcon.style.display = 'none';
         if (mobileVoiceOffIcon) mobileVoiceOffIcon.style.display = 'inline-block';
-        if (mobileVoiceLabel) mobileVoiceLabel.innerText = 'Mudo';
+        if (mobileVoiceLabel) mobileVoiceLabel.innerText = 'Voz Cel: Mudo';
     } else {
         mobileVoiceToggleBtn.classList.remove('muted');
         mobileVoiceToggleBtn.title = 'Silenciar voz en el celular';
         if (mobileVoiceOnIcon) mobileVoiceOnIcon.style.display = 'inline-block';
         if (mobileVoiceOffIcon) mobileVoiceOffIcon.style.display = 'none';
-        if (mobileVoiceLabel) mobileVoiceLabel.innerText = 'Voz';
+        if (mobileVoiceLabel) mobileVoiceLabel.innerText = 'Voz Cel: ON';
     }
 }
 updateMobileVoiceUI(isMobileVoiceMuted);
@@ -1120,6 +1241,9 @@ function playWakeWordChime() {
         gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.25);
         osc.connect(gain);
         gain.connect(ctx.destination);
+        osc.onended = () => {
+            try { ctx.close(); } catch (e) {}
+        };
         osc.start();
         osc.stop(ctx.currentTime + 0.25);
     } catch (e) {
@@ -1134,14 +1258,14 @@ function updateWakeWordUI(active) {
     if (isWakeWordActive) {
         wakeWordToggleBtn.classList.add('active-wake-word');
         wakeWordToggleBtn.title = 'Escucha Hola TARS activa en celular - Toca para apagar';
-        if (wakeWordBtnLabel) wakeWordBtnLabel.innerText = 'ON';
+        if (wakeWordBtnLabel) wakeWordBtnLabel.innerText = 'Hola TARS: ON';
         if (!isRecording && micStatusLabel) {
             micStatusLabel.innerText = 'Di "Hola TARS" o toca para hablar';
         }
     } else {
         wakeWordToggleBtn.classList.remove('active-wake-word');
         wakeWordToggleBtn.title = 'Activar escucha manos libres Hola TARS en el celular';
-        if (wakeWordBtnLabel) wakeWordBtnLabel.innerText = 'TARS';
+        if (wakeWordBtnLabel) wakeWordBtnLabel.innerText = 'Hola TARS: OFF';
         if (!isRecording && micStatusLabel) {
             micStatusLabel.innerText = 'Toca para hablar';
         }
@@ -1381,16 +1505,19 @@ let isPcSoundMuted = false;
 function updatePcSoundUI(muted) {
     isPcSoundMuted = !!muted;
     if (!pcSoundToggleBtn) return;
+    const lbl = pcSoundToggleBtn.querySelector('.pc-sound-label');
     if (isPcSoundMuted) {
         pcSoundToggleBtn.classList.add('muted');
         pcSoundToggleBtn.title = 'Audio en PC silenciado (toca para activar)';
         if (pcSoundOnIcon) pcSoundOnIcon.style.display = 'none';
         if (pcSoundOffIcon) pcSoundOffIcon.style.display = 'inline-block';
+        if (lbl) lbl.innerText = 'Audio PC: Mudo';
     } else {
         pcSoundToggleBtn.classList.remove('muted');
         pcSoundToggleBtn.title = 'Silenciar audio en PC';
         if (pcSoundOnIcon) pcSoundOnIcon.style.display = 'inline-block';
         if (pcSoundOffIcon) pcSoundOffIcon.style.display = 'none';
+        if (lbl) lbl.innerText = 'Audio PC: ON';
     }
 }
 
@@ -1426,17 +1553,17 @@ function updatePcModeUI(mode) {
     if (currentTarsMode === 'auto') {
         pcModeBtn.classList.add('mode-auto');
         pcModeIndicator.classList.add('online');
-        pcModeLabel.textContent = 'AUTO';
+        pcModeLabel.textContent = 'PC: AUTO';
         pcModeBtn.title = 'Modo Verde: Escucha Automatica (Hola TARS). Toca para cambiar.';
     } else if (currentTarsMode === 'button') {
         pcModeBtn.classList.add('mode-button');
         pcModeIndicator.classList.add('warning');
-        pcModeLabel.textContent = 'BOTON';
+        pcModeLabel.textContent = 'PC: BOTON';
         pcModeBtn.title = 'Modo Amarillo: Solo Tecla F12 / PTT. Toca para cambiar.';
     } else {
         pcModeBtn.classList.add('mode-off');
         pcModeIndicator.classList.add('offline');
-        pcModeLabel.textContent = 'MUTE';
+        pcModeLabel.textContent = 'PC: MUTE';
         pcModeBtn.title = 'Modo Rojo: Silencio Total. Toca para cambiar.';
     }
 }
@@ -1530,7 +1657,7 @@ function updateConnectionModeUI() {
     const isLocal = isConnectedViaLocalNetwork();
 
     if (localModeBtnLabel) {
-        localModeBtnLabel.innerText = isLocal ? 'LOCAL' : 'TAILSCALE';
+        localModeBtnLabel.innerText = isLocal ? 'Red: LOCAL' : 'Red: TAILSCALE';
     }
 
     if (localModeToggleBtn) {
@@ -1724,9 +1851,21 @@ if (localModeModalOverlay) {
 }
 if (chooseLocalModeCard) {
     chooseLocalModeCard.addEventListener('click', switchToLocalNetwork);
+    chooseLocalModeCard.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            switchToLocalNetwork();
+        }
+    });
 }
 if (chooseRemoteModeCard) {
     chooseRemoteModeCard.addEventListener('click', switchToTailscale);
+    chooseRemoteModeCard.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            switchToTailscale();
+        }
+    });
 }
 if (localModeDirectLink) {
     localModeDirectLink.addEventListener('click', (e) => {
@@ -1809,9 +1948,11 @@ function renderChatsFromData(data) {
     updateChatsTabsUI();
 
     if (chats.length === 0) {
-        const msg = (isExtraOpenCodeEnabled() && currentChatsTab === 'opencode')
-            ? 'Sin chats en OpenCode todavia'
-            : (data.error || 'No se detectaron chats abiertos');
+        const msg = q
+            ? `Sin resultados para "${q}"`
+            : ((isExtraOpenCodeEnabled() && currentChatsTab === 'opencode')
+                ? 'Sin chats en OpenCode todavia'
+                : (data.error || 'No se detectaron chats abiertos'));
         chatsList.innerHTML = `<div class="empty-chats">${escapeHtml(String(msg || ""))}</div>`;
         return;
     }
@@ -1906,17 +2047,18 @@ async function loadChatsList() {
     if (cachedChatsData) {
         renderChatsFromData(cachedChatsData);
     } else {
-        chatsList.innerHTML = '<div class="loading-chats">Buscando chats abiertos...</div>';
+        renderModalLoading(chatsList, 'Buscando chats abiertos...');
     }
     try {
         const url = isExtraOpenCodeEnabled() ? '/api/chats?include_opencode=1' : '/api/chats';
         const resp = await fetch(url);
+        if (!resp.ok) throw new Error('HTTP ' + resp.status);
         const data = await resp.json();
         cachedChatsData = data;
         renderChatsFromData(data);
     } catch (err) {
         if (!cachedChatsData) {
-            chatsList.innerHTML = '<div class="empty-chats">Error conectando con el servidor</div>';
+            renderModalError(chatsList, 'Error conectando con el servidor', loadChatsList);
         }
     }
 }
@@ -2060,11 +2202,11 @@ async function switchAntigravityChat(target, pcId = '') {
                 micStatusLabel.innerText = 'PC fuera de línea (Historial en caché)';
             }
         } else {
-            alert(`No se pudo cambiar de chat: ${res.error || 'error desconocido'}`);
+            showWhatsAppToast('Error al cambiar de chat', res.error || 'No se pudo cambiar de chat');
             micStatusLabel.innerText = 'Toca para hablar';
         }
     } catch (err) {
-        alert('Error comunicando con TARS para cambiar de chat');
+        showWhatsAppToast('Error de conexion', 'No se pudo comunicar con TARS para cambiar de chat');
         micStatusLabel.innerText = 'Toca para hablar';
     }
 }
@@ -2163,12 +2305,13 @@ function closeModelsModal() {
 
 async function loadModelsList() {
     if (!modelsList) return;
-    modelsList.innerHTML = '<div class="loading-chats">Consultando modelos disponibles...</div>';
+    renderModalLoading(modelsList, 'Consultando modelos disponibles...');
     try {
         const [respCerebro, resp] = await Promise.all([
             fetch('/api/cerebro').catch(() => null),
             fetch('/api/models')
         ]);
+        if (!resp.ok) throw new Error('HTTP ' + resp.status);
         if (respCerebro && respCerebro.ok) {
             const dc = await respCerebro.json().catch(() => null);
             if (dc) updateBrainUI(dc.cerebro || currentCerebro, dc.disponible || {});
@@ -2271,7 +2414,7 @@ async function loadModelsList() {
             modelsList.appendChild(card);
         });
     } catch (e) {
-        modelsList.innerHTML = '<div class="empty-chats">Error conectando con el servidor</div>';
+        renderModalError(modelsList, 'Error conectando con el servidor', loadModelsList);
     }
 }
 
@@ -2303,11 +2446,11 @@ async function switchAntigravityModel(modelName, effort = null, extra = null) {
             showWhatsAppToast('Modelo IA actualizado', `Ahora estás usando: ${finalName}`);
             micStatusLabel.innerText = 'Toca para hablar';
         } else {
-            alert('No se pudo cambiar el modelo');
+            showWhatsAppToast('Modelo IA', (res && res.error) ? res.error : 'No se pudo cambiar el modelo');
             micStatusLabel.innerText = 'Toca para hablar';
         }
     } catch (e) {
-        alert('Error cambiando el modelo en la PC');
+        showWhatsAppToast('Error', 'Error cambiando el modelo en la PC');
         micStatusLabel.innerText = 'Toca para hablar';
     }
 }
@@ -2339,7 +2482,11 @@ function applyOpenCodeExtraVisibility() {
     const modelsBrainSel = document.getElementById('brain-selector');
     if (chatsBrainSel) chatsBrainSel.classList.toggle('hidden', !enabled);
     if (modelsBrainSel) modelsBrainSel.classList.toggle('hidden', !enabled);
-    if (extraOpenCodeToggle) extraOpenCodeToggle.checked = enabled;
+    if (extraOpenCodeToggle) {
+        extraOpenCodeToggle.innerText = enabled ? 'Activado' : 'Desactivado';
+        extraOpenCodeToggle.setAttribute('aria-pressed', enabled ? 'true' : 'false');
+        extraOpenCodeToggle.classList.toggle('opencode-active', enabled);
+    }
     if (!enabled) {
         currentChatsTab = 'antigravity';
         if (currentCerebro === 'opencode') {
@@ -2367,11 +2514,16 @@ if (androidQrScanBtn) {
     }
 }
 if (extraOpenCodeToggle) {
-    extraOpenCodeToggle.addEventListener('change', () => {
+    extraOpenCodeToggle.addEventListener('click', () => {
+        const nextEnabled = !isExtraOpenCodeEnabled();
         try {
-            localStorage.setItem('tars_extra_opencode_enabled', extraOpenCodeToggle.checked ? '1' : '0');
+            localStorage.setItem('tars_extra_opencode_enabled', nextEnabled ? '1' : '0');
         } catch (e) {}
         applyOpenCodeExtraVisibility();
+        showWhatsAppToast(
+            'Modo OpenCode',
+            nextEnabled ? 'Integracion OpenCode habilitada en Chats y Modelos.' : 'Integracion OpenCode desactivada.'
+        );
     });
 }
 applyOpenCodeExtraVisibility();
@@ -2385,6 +2537,7 @@ function updateFreeFallUI(enabled) {
     freefallDriveEnabled = Boolean(enabled);
     if (extraFreefallToggle) {
         extraFreefallToggle.innerText = freefallDriveEnabled ? 'Drive ON' : 'Dry-Run';
+        extraFreefallToggle.setAttribute('aria-pressed', freefallDriveEnabled ? 'true' : 'false');
         extraFreefallToggle.classList.toggle('freefall-active', freefallDriveEnabled);
     }
     if (freefallDrivePill) {
@@ -2463,9 +2616,10 @@ function updatePermissionsUI(presetInfo) {
 
 async function loadPermissionsOptions() {
     if (!permissionsList) return;
-    permissionsList.innerHTML = '<div class="loading-chats">Leyendo modos de ejecucion...</div>';
+    renderModalLoading(permissionsList, 'Leyendo modos de ejecucion...');
     try {
         const resp = await fetch('/api/antigravity/permissions?options=1');
+        if (!resp.ok) throw new Error('HTTP ' + resp.status);
         const data = await resp.json();
         const opts = Array.isArray(data.options) ? data.options : [];
         if (data.current) updatePermissionsUI(data);
@@ -2514,7 +2668,7 @@ async function loadPermissionsOptions() {
             permissionsList.appendChild(btn);
         });
     } catch (e) {
-        permissionsList.innerHTML = '<div class="empty-chats">Error conectando con el servidor</div>';
+        renderModalError(permissionsList, 'Error conectando con el servidor', loadPermissionsOptions);
     }
 }
 
@@ -2789,11 +2943,11 @@ async function elegirCerebro(cerebro) {
                 loadModelsList();
             }
         } else {
-            alert(res.error || 'No se pudo cambiar el cerebro');
+            showWhatsAppToast('Cerebro', (res && res.error) ? res.error : 'No se pudo cambiar el cerebro');
             micStatusLabel.innerText = 'Toca para hablar';
         }
     } catch (e) {
-        alert('Error comunicando con TARS para cambiar el cerebro');
+        showWhatsAppToast('Error', 'Error comunicando con TARS para cambiar el cerebro');
         micStatusLabel.innerText = 'Toca para hablar';
     }
 }
@@ -2853,10 +3007,10 @@ async function responderPermiso(chatId, requestId, decision) {
             showWhatsAppToast('Permiso respondido', decision === 'reject' ? 'Permiso rechazado' : 'Permiso aprobado');
             if (card) card.remove();
         } else {
-            alert(res.error || 'No se pudo responder el permiso');
+            showWhatsAppToast('Permiso', (res && res.error) ? res.error : 'No se pudo responder el permiso');
         }
     } catch (e) {
-        alert('Error respondiendo el permiso');
+        showWhatsAppToast('Error', 'Error respondiendo el permiso');
     }
 }
 
@@ -2904,9 +3058,10 @@ function closePcsModal() {
 
 async function loadPcsList() {
     if (!pcsList) return;
-    pcsList.innerHTML = '<div class="loading-chats">Buscando tus PCs en Tailscale...</div>';
+    renderModalLoading(pcsList, 'Buscando tus PCs en Tailscale...');
     try {
         const resp = await fetch('/api/pcs');
+        if (!resp.ok) throw new Error('HTTP ' + resp.status);
         const data = await resp.json();
         if (data.active_pc) {
             updateActivePcUI(data.active_pc);
@@ -2958,7 +3113,7 @@ async function loadPcsList() {
             pcsList.appendChild(card);
         });
     } catch (e) {
-        pcsList.innerHTML = '<div class="empty-chats">Error consultando PCs disponibles</div>';
+        renderModalError(pcsList, 'Error consultando PCs disponibles', loadPcsList);
     }
 }
 
@@ -3129,10 +3284,10 @@ function updateNotifyBtnUI(pushActive = false) {
 
     if (enabled && hasPermission) {
         notifyToggleBtn.classList.add('active');
-        if (notifyBtnLabel) notifyBtnLabel.innerText = 'ON';
+        if (notifyBtnLabel) notifyBtnLabel.innerText = 'Notif: ON';
     } else {
         notifyToggleBtn.classList.remove('active');
-        if (notifyBtnLabel) notifyBtnLabel.innerText = 'OFF';
+        if (notifyBtnLabel) notifyBtnLabel.innerText = 'Notif: OFF';
     }
 }
 updateNotifyBtnUI();
@@ -3389,18 +3544,82 @@ const renderedStepIndices = new Set();
 
 const networkLatencyBadge = document.getElementById('network-latency-badge');
 const connectionStatusDot = document.getElementById('connection-status-dot');
+const connectionBanner = document.getElementById('connection-banner');
+const connectionBannerText = document.getElementById('connection-banner-text');
+const connectionRetryBtn = document.getElementById('connection-retry-btn');
+const connectionSwitchBtn = document.getElementById('connection-switch-btn');
+
+let consecutiveSyncFailures = 0;
+let wasConnectionLost = false;
+
+function updateConnectionBanner(state) {
+    if (!connectionBanner) return;
+    if (state === 'online') {
+        connectionBanner.classList.add('hidden');
+        connectionBanner.classList.remove('offline', 'reconnecting');
+        if (wasConnectionLost) {
+            wasConnectionLost = false;
+            showWhatsAppToast('Conexion restablecida', 'TARS vuelve a estar en linea.');
+        }
+        return;
+    }
+    wasConnectionLost = true;
+    connectionBanner.classList.remove('hidden', 'offline', 'reconnecting');
+    connectionBanner.classList.add(state);
+    if (connectionBannerText) {
+        connectionBannerText.innerText = state === 'reconnecting'
+            ? 'Reconectando con el servidor TARS...'
+            : 'Sin conexion con el servidor TARS';
+    }
+}
+
+if (connectionRetryBtn) {
+    connectionRetryBtn.addEventListener('click', () => {
+        if (connectionBannerText) connectionBannerText.innerText = 'Reintentando conexion...';
+        syncWithAntigravity();
+    });
+}
+if (connectionSwitchBtn) {
+    connectionSwitchBtn.addEventListener('click', () => {
+        openLocalModeModal();
+    });
+}
+
+window.addEventListener('offline', () => {
+    consecutiveSyncFailures = 2;
+    updateNetworkLatency(null, false);
+});
+window.addEventListener('online', () => {
+    if (connectionBannerText) connectionBannerText.innerText = 'Red detectada. Reconectando...';
+    syncWithAntigravity();
+});
 
 function updateNetworkLatency(latencyMs, isOnline) {
     if (!networkLatencyBadge) return;
     if (!isOnline) {
-        networkLatencyBadge.innerText = 'OFFLINE';
-        networkLatencyBadge.className = 'network-latency-badge offline';
-        networkLatencyBadge.title = 'Desconectado del servidor TARS. Reintentando conexion...';
-        if (connectionStatusDot) {
-            connectionStatusDot.className = 'status-indicator offline';
+        consecutiveSyncFailures += 1;
+        const isReconnecting = navigator.onLine !== false && consecutiveSyncFailures < 2;
+        if (isReconnecting) {
+            networkLatencyBadge.innerText = 'RECON...';
+            networkLatencyBadge.className = 'network-latency-badge reconnecting';
+            networkLatencyBadge.title = 'Reconectando con el servidor TARS...';
+            if (connectionStatusDot) {
+                connectionStatusDot.className = 'status-indicator reconnecting';
+            }
+            updateConnectionBanner('reconnecting');
+        } else {
+            networkLatencyBadge.innerText = 'OFFLINE';
+            networkLatencyBadge.className = 'network-latency-badge offline';
+            networkLatencyBadge.title = 'Desconectado del servidor TARS. Reintentando conexion...';
+            if (connectionStatusDot) {
+                connectionStatusDot.className = 'status-indicator offline';
+            }
+            updateConnectionBanner('offline');
         }
         return;
     }
+    consecutiveSyncFailures = 0;
+    updateConnectionBanner('online');
     networkLatencyBadge.innerText = `${latencyMs} ms`;
     networkLatencyBadge.title = `Latencia en tiempo real: ${latencyMs} ms`;
     if (connectionStatusDot) {
@@ -3685,7 +3904,7 @@ class VoiceCallClient {
         }
         if (micOnIcon) micOnIcon.style.display = this.isMuted ? 'none' : 'inline';
         if (micOffIcon) micOffIcon.style.display = this.isMuted ? 'inline' : 'none';
-        if (muteLabel) muteLabel.innerText = this.isMuted ? 'Activar microfono' : 'Silenciar microfono';
+        if (muteLabel) muteLabel.innerText = this.isMuted ? 'Silenciado' : 'Microfono';
 
         if (this.isCalling && this.ws && this.ws.readyState === WebSocket.OPEN) {
             if (this.isMuted) {
@@ -3827,7 +4046,7 @@ class VoiceCallClient {
 
         if (this.audioCtx.audioWorklet && typeof AudioWorkletNode !== 'undefined') {
             try {
-                await this.audioCtx.audioWorklet.addModule('/static/voice_call_worklet.js?v=9.3');
+                await this.audioCtx.audioWorklet.addModule('/static/voice_call_worklet.js?v=9.4');
 
                 const workletNode = new AudioWorkletNode(this.audioCtx, 'voice-call-pcm-processor');
                 workletNode.port.onmessage = (event) => {
@@ -4229,6 +4448,63 @@ if (voiceCallHangupBtn) {
         voiceCallClient.hangup();
     });
 }
+
+// ===== ACCESIBILIDAD DE MODALES (ESCAPE) Y TECLADO VIRTUAL EN MOVIL =====
+document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    const extModal = document.getElementById('external-link-modal');
+    if (extModal && extModal.classList.contains('active')) {
+        extModal.classList.remove('active');
+        return;
+    }
+    const closableModals = [
+        chatsModal,
+        modelsModal,
+        pcsModal,
+        extrasModal,
+        permissionsModal,
+        slashModal,
+        localModeModal,
+        guideModal
+    ];
+    for (const m of closableModals) {
+        if (m && !m.classList.contains('hidden')) {
+            m.classList.add('hidden');
+            break;
+        }
+    }
+});
+
+(function setupMobileKeyboardHandling() {
+    if (!textInput) return;
+    let baselineHeight = window.innerHeight;
+
+    const updateKeyboardState = () => {
+        const vvHeight = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+        const activeIsText = (document.activeElement === textInput);
+        const shrunk = (baselineHeight - vvHeight) > 130;
+        const isCompact = activeIsText && (shrunk || window.innerWidth <= 768);
+        document.body.classList.toggle('keyboard-open', isCompact);
+        if (isCompact) {
+            setTimeout(() => scrollChatToBottom(false), 60);
+        }
+    };
+
+    textInput.addEventListener('focus', () => {
+        baselineHeight = Math.max(baselineHeight, window.innerHeight);
+        updateKeyboardState();
+    });
+    textInput.addEventListener('blur', () => {
+        setTimeout(() => {
+            document.body.classList.remove('keyboard-open');
+        }, 120);
+    });
+
+    if (window.visualViewport) {
+        window.visualViewport.addEventListener('resize', updateKeyboardState);
+    }
+})();
+
 
 
 

@@ -2,13 +2,18 @@
   "name": "TARS Asistente",
   "short_name": "TARS",
   "id": "/tars-app",
-  "description": "Asistente inteligente TARS conectado a tu PC",
+  "lang": "es",
+  "description": "Asistente inteligente TARS conectado a tu PC y Antigravity",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "background_color": "#0f1117",
   "theme_color": "#0f1117",
-  "orientation": "portrait",
+  "orientation": "any",
+  "categories": [
+    "productivity",
+    "utilities"
+  ],
   "icons": [
     {
       "src": "/static/icon-192.png",

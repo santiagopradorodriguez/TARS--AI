@@ -9,7 +9,10 @@ import websockets
 from pynput import keyboard
 
 import sys
-from tars_rutas import python_tts, recurso_tars, ruta_estado, ruta_runtime
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+if BASE_DIR not in sys.path:
+    sys.path.insert(0, BASE_DIR)
+from tars_rutas import guardar_llave_estado, python_tts, recurso_tars, ruta_estado, ruta_runtime
 
 STATE_FILE = ruta_estado()
 CANCEL_TONE = recurso_tars("tars_cancel_tone.wav")
@@ -57,15 +60,30 @@ PYTHON_WHISPER = _resolver_python_whisper()
 tap_times = []
 tap_lock = threading.Lock()
 
+def _spawn_reaped(cmd, **kwargs):
+    """Lanza un subproceso y lo recolecta en un hilo daemon para evitar zombies."""
+    proc = subprocess.Popen(cmd, **kwargs)
+    def _reap():
+        try:
+            proc.wait()
+        except Exception:
+            pass
+    threading.Thread(target=_reap, name="tars-reaper", daemon=True).start()
+    return proc
+
+
 def play_sound(path, fallback=CHIME_FILE):
     target = path if os.path.exists(path) else fallback
     if os.path.exists(target):
-        subprocess.Popen(["paplay", target], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            _spawn_reaped(["paplay", target], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError:
+            pass
 
 def get_mode():
     try:
         if os.path.exists(STATE_FILE):
-            with open(STATE_FILE, "r") as f:
+            with open(STATE_FILE, "r", encoding="utf-8") as f:
                 data = json.load(f)
                 return data.get("mode", "auto")
     except Exception:
@@ -74,13 +92,7 @@ def get_mode():
 
 def set_mode(mode):
     try:
-        data = {}
-        if os.path.exists(STATE_FILE):
-            with open(STATE_FILE, "r") as f:
-                data = json.load(f)
-        data["mode"] = mode
-        with open(STATE_FILE, "w") as f:
-            json.dump(data, f)
+        guardar_llave_estado("mode", mode)
     except Exception:
         pass
     
@@ -92,7 +104,10 @@ def set_mode(mode):
     elif mode == "off":
         msg = "Modo: Rojo - Silencio Total"
     
-    subprocess.run(["notify-send", "TARS", msg, "-t", "2000"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+    try:
+        subprocess.run(["notify-send", "TARS", msg, "-t", "2000"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False, timeout=2)
+    except Exception:
+        pass
 
 def is_target_key(key):
     vk = getattr(key, 'vk', None)
@@ -100,11 +115,11 @@ def is_target_key(key):
 
 def get_active_window():
     try:
-        out = subprocess.check_output(["xprop", "-root", "_NET_ACTIVE_WINDOW"], text=True)
+        out = subprocess.check_output(["xprop", "-root", "_NET_ACTIVE_WINDOW"], text=True, timeout=1.0)
         win_id = out.split("#")[-1].strip()
         if win_id and win_id != "0x0":
-            wm_class = subprocess.check_output(["xprop", "-id", win_id, "WM_CLASS"], text=True).lower()
-            wm_name = subprocess.check_output(["xprop", "-id", win_id, "WM_NAME"], text=True).lower()
+            wm_class = subprocess.check_output(["xprop", "-id", win_id, "WM_CLASS"], text=True, timeout=1.0).lower()
+            wm_name = subprocess.check_output(["xprop", "-id", win_id, "WM_NAME"], text=True, timeout=1.0).lower()
             return wm_class + " " + wm_name
     except Exception:
         pass
@@ -135,10 +150,13 @@ def is_antigravity_actually_recording():
                     "method": "Runtime.evaluate",
                     "params": {"expression": "Boolean(document.querySelector('button[aria-label=\"Stop recording\"]'))"}
                 }))
-                while True:
-                    msg = json.loads(await asyncio.wait_for(ws.recv(), timeout=0.8))
+                deadline = time.monotonic() + 1.5
+                while time.monotonic() < deadline:
+                    remaining = max(0.05, deadline - time.monotonic())
+                    msg = json.loads(await asyncio.wait_for(ws.recv(), timeout=min(0.8, remaining)))
                     if msg.get("id") == 888:
                         return bool(msg.get("result", {}).get("result", {}).get("value"))
+                return None
 
         return asyncio.run(_check())
     except Exception:
@@ -163,14 +181,20 @@ def send_enter():
     controller.release(keyboard.Key.enter)
 
 def stop_all_speech():
-    subprocess.run(["pkill", "-9", "-f", "paplay.*antigravity_response"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    subprocess.run(["pkill", "-9", "-f", "paplay.*chatgpt_response"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    subprocess.run(["pkill", "-9", "-f", "paplay.*opencode_response"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    subprocess.run(["pkill", "-9", "-f", "paplay.*wa_msg"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    subprocess.run(["pkill", "-9", "-f", "ffplay.*opencode_response"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    subprocess.run(["pkill", "-9", "-f", "ffplay.*antigravity_response"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    subprocess.run(["pkill", "-9", "-f", "ffplay.*chatgpt_response"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    subprocess.run(["pkill", "-9", "-f", "tars_player.py"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    for pat in (
+        "paplay.*antigravity_response",
+        "paplay.*chatgpt_response",
+        "paplay.*opencode_response",
+        "paplay.*wa_msg",
+        "ffplay.*opencode_response",
+        "ffplay.*antigravity_response",
+        "ffplay.*chatgpt_response",
+        "tars_player.py",
+    ):
+        try:
+            subprocess.run(["pkill", "-9", "-f", pat], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2)
+        except Exception:
+            pass
     try:
         if os.path.exists(SPEAKING_LOCK):
             os.remove(SPEAKING_LOCK)
@@ -217,6 +241,11 @@ def _stop_active_agy():
     if proc is not None and proc.poll() is None:
         try:
             proc.terminate()
+            try:
+                proc.wait(timeout=1.0)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait(timeout=1.0)
         except Exception:
             pass
 
@@ -313,7 +342,7 @@ def _speak_tars(text):
 
         synthesize_speech(clean, wav_file)
         if os.path.exists(wav_file):
-            subprocess.Popen(
+            _spawn_reaped(
                 [python_tts(), recurso_tars("tars_player.py"), wav_file],
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
@@ -375,6 +404,7 @@ def _run_agy_helium(user_text, live=False):
     except subprocess.TimeoutExpired:
         try:
             proc.kill()
+            proc.communicate(timeout=2)
         except Exception:
             pass
         return -1, "", "timeout"
@@ -442,7 +472,7 @@ def start_freefall_ptt():
         stderr=subprocess.DEVNULL,
         check=False,
     )
-    subprocess.Popen(
+    _spawn_reaped(
         ["arecord", "-D", "default", "-r", "16000", "-c", "1", "-f", "S16_LE", FREEFALL_VOICE_WAV],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
@@ -479,7 +509,7 @@ try:
 except Exception:
     pass
 """
-        out = subprocess.check_output([PYTHON_WHISPER, "-c", script, wav], text=True).strip()
+        out = subprocess.check_output([PYTHON_WHISPER, "-c", script, wav], text=True, timeout=60).strip()
         if out:
             controller = keyboard.Controller()
             time.sleep(0.05)
@@ -515,8 +545,8 @@ def trigger_single_action():
             with open(OPENCODE_DICTATING_LOCK, "w") as f:
                 f.write("1")
             play_sound(RECORD_START_TONE)
-            subprocess.Popen(["arecord", "-D", "default", "-r", "16000", "-c", "1", "-f", "S16_LE", OPENCODE_VOICE_WAV],
-                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            _spawn_reaped(["arecord", "-D", "default", "-r", "16000", "-c", "1", "-f", "S16_LE", OPENCODE_VOICE_WAV],
+                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     elif is_chatgpt:
         # Modo dictado inteligente para ChatGPT
         if os.path.exists(CHATGPT_DICTATING_LOCK):
@@ -532,8 +562,8 @@ def trigger_single_action():
             with open(CHATGPT_DICTATING_LOCK, "w") as f:
                 f.write("1")
             play_sound(RECORD_START_TONE)
-            subprocess.Popen(["arecord", "-D", "default", "-r", "16000", "-c", "1", "-f", "S16_LE", CHATGPT_VOICE_WAV],
-                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            _spawn_reaped(["arecord", "-D", "default", "-r", "16000", "-c", "1", "-f", "S16_LE", CHATGPT_VOICE_WAV],
+                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     else:
         # Modo nativo para Antigravity: verificar estado real en el DOM
         actual_rec = is_antigravity_actually_recording()
@@ -586,15 +616,23 @@ def on_press(key):
 def monitor_bluetooth_headsets():
     import glob, select, evdev
     while True:
+        matched_devices = []
         try:
-            matched_devices = []
             for ev_path in glob.glob("/dev/input/event*"):
+                dev = None
                 try:
                     dev = evdev.InputDevice(ev_path)
                     name_lower = dev.name.lower()
                     if "avrcp" in name_lower or "headset" in name_lower or "gd28" in name_lower:
                         matched_devices.append(dev)
+                    else:
+                        dev.close()
                 except Exception:
+                    if dev is not None:
+                        try:
+                            dev.close()
+                        except Exception:
+                            pass
                     continue
 
             if not matched_devices:
@@ -602,7 +640,8 @@ def monitor_bluetooth_headsets():
                 continue
 
             dev_map = {d.fd: d for d in matched_devices}
-            while True:
+            should_rescan = False
+            while not should_rescan:
                 r, _, _ = select.select(list(dev_map.keys()), [], [], 2.5)
                 # Verificar si cambio la lista de dispositivos
                 current_paths = set(glob.glob("/dev/input/event*"))
@@ -632,9 +671,16 @@ def monitor_bluetooth_headsets():
                                             continue
                                     trigger_single_action()
                     except Exception:
+                        should_rescan = True
                         break
         except Exception:
             time.sleep(3)
+        finally:
+            for dev in matched_devices:
+                try:
+                    dev.close()
+                except Exception:
+                    pass
 
 def on_release(key):
     if key in (keyboard.Key.ctrl, keyboard.Key.ctrl_l, keyboard.Key.ctrl_r):

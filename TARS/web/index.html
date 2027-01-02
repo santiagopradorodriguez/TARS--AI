@@ -2,33 +2,36 @@
 <html lang="es">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content">
     <meta name="theme-color" content="#0f1117">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <title>TARS Movil</title>
     <link rel="manifest" href="/manifest.json">
-    <link rel="stylesheet" href="/static/style.css?v=9.3">
+    <link rel="stylesheet" href="/static/style.css?v=9.4">
 </head>
 <body>
     <div class="app-container">
         <header class="app-header">
             <div class="header-top-row">
                 <div class="brand">
-                    <span id="connection-status-dot" class="status-indicator online"></span>
+                    <span id="connection-status-dot" class="status-indicator online" aria-hidden="true"></span>
                     <h1>TARS</h1>
                     <span id="network-latency-badge" class="network-latency-badge" title="Latencia en tiempo real con TARS">-- ms</span>
                 </div>
                 <div class="header-top-actions">
                     <button id="freefall-drive-pill" class="freefall-drive-pill hidden" type="button" title="FreeFall Drive activo - tocar para detener" aria-label="Detener FreeFall Drive">
+                        <span class="freefall-pill-dot" aria-hidden="true"></span>
                         <span>Drive ON</span>
                     </button>
-                    <button id="voice-call-open-btn" class="voice-call-header-btn" title="Iniciar llamada de voz en tiempo real" aria-label="Llamada">
-                        <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor">
+                    <button id="voice-call-open-btn" class="voice-call-header-btn" type="button" title="Iniciar llamada de voz en tiempo real" aria-label="Llamada">
+                        <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
                             <path d="M20.01 15.38c-1.23 0-2.42-.2-3.53-.56a.977.977 0 0 0-1.01.24l-1.57 1.97c-2.83-1.35-5.48-3.9-6.89-6.83l1.95-1.66c.27-.28.35-.67.24-1.02-.37-1.11-.56-2.3-.56-3.53 0-.54-.45-.99-.99-.99H4.19C3.65 3 3 3.24 3 3.99 3 13.28 10.73 21 20.01 21c.71 0 .99-.63.99-1.18v-3.45c0-.54-.45-.99-.99-.99z"/>
                         </svg>
                         <span>Llamada</span>
                     </button>
-                    <button id="extras-modal-btn" class="pc-sound-toggle-btn extras-gear-btn" title="Ajustes de PC, conexion y extras" aria-label="Ajustes y Extras">
-                        <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor">
+                    <button id="extras-modal-btn" class="pc-sound-toggle-btn extras-gear-btn" type="button" title="Ajustes de PC, conexion y extras" aria-label="Ajustes y Extras">
+                        <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
                             <path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.49.49 0 0 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/>
                         </svg>
                         <span>Extras</span>
@@ -37,37 +40,37 @@
             </div>
             <div class="agy-control-grid">
                 <div class="agy-control-row agy-control-row-primary">
-                    <button id="chat-selector-btn" class="chat-selector-btn" title="Chats de Antigravity">
-                        <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
+                    <button id="chat-selector-btn" class="chat-selector-btn" type="button" title="Chats de Antigravity">
+                        <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true">
                             <path d="M20 2H4c-1.1 0-1.99.9-1.99 2L2 22l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-2 12H6v-2h12v2zm0-3H6V9h12v2zm0-3H6V6h12v2z"/>
                         </svg>
                         <span id="current-chat-title" class="current-chat-title">Chat</span>
-                        <svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor" class="chevron-icon">
+                        <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" class="chevron-icon" aria-hidden="true">
                             <path d="M7 10l5 5 5-5z"/>
                         </svg>
                     </button>
-                    <button id="model-selector-btn" class="chat-selector-btn model-selector-btn" title="Elegir Modelo de IA">
-                        <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
+                    <button id="model-selector-btn" class="chat-selector-btn model-selector-btn" type="button" title="Elegir Modelo de IA">
+                        <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true">
                             <path d="M12 2a2 2 0 0 1 2 2c0 .74-.4 1.39-1 1.73V7h1a7 7 0 0 1 7 7h1a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-1v1a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-1H2a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1h1a7 7 0 0 1 7-7h1V5.73c-.6-.34-1-.99-1-1.73a2 2 0 0 1 2-2z"/>
                         </svg>
                         <span id="current-model-title" class="current-chat-title">Modelo IA</span>
-                        <svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor" class="chevron-icon">
+                        <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" class="chevron-icon" aria-hidden="true">
                             <path d="M7 10l5 5 5-5z"/>
                         </svg>
                     </button>
                 </div>
                 <div class="agy-control-row agy-control-row-secondary">
-                    <button id="permissions-mode-btn" class="chat-selector-btn permissions-mode-btn" title="Modo de permisos de Antigravity (Turbo / Review)" aria-label="Modo de permisos">
-                        <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
+                    <button id="permissions-mode-btn" class="chat-selector-btn permissions-mode-btn" type="button" title="Modo de permisos de Antigravity (Turbo / Review)" aria-label="Modo de permisos">
+                        <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
                             <path d="M7 2v11h3v9l7-12h-4l4-8z"/>
                         </svg>
                         <span id="current-permissions-title" class="current-chat-title">Turbo</span>
                     </button>
-                    <button id="slash-cmd-btn" class="chat-selector-btn slash-cmd-btn" title="Comandos slash de Antigravity" aria-label="Comandos">
+                    <button id="slash-cmd-btn" class="chat-selector-btn slash-cmd-btn" type="button" title="Comandos slash de Antigravity" aria-label="Comandos">
                         <span>/ Comandos</span>
                     </button>
-                    <button id="pc-selector-btn" class="chat-selector-btn pc-selector-btn" title="Elegir que PC con Antigravity usar">
-                        <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
+                    <button id="pc-selector-btn" class="chat-selector-btn pc-selector-btn" type="button" title="Elegir que PC con Antigravity usar">
+                        <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
                             <path d="M20 18c1.1 0 1.99-.9 1.99-2L22 6c0-1.1-.9-2-2-2H4c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2H0v2h24v-2h-4zM4 6h16v10H4V6z"/>
                         </svg>
                         <span id="current-pc-title" class="current-chat-title">PC</span>
@@ -76,16 +79,28 @@
             </div>
         </header>
 
+        <!-- Banner de estado de conexion (Reconnecting / Offline) -->
+        <div id="connection-banner" class="connection-banner hidden" role="status" aria-live="polite">
+            <div class="connection-banner-info">
+                <span class="connection-banner-dot" aria-hidden="true"></span>
+                <span id="connection-banner-text" class="connection-banner-text">Reconectando con el servidor TARS...</span>
+            </div>
+            <div class="connection-banner-actions">
+                <button id="connection-retry-btn" class="connection-banner-btn" type="button">Reintentar</button>
+                <button id="connection-switch-btn" class="connection-banner-btn secondary" type="button">Red</button>
+            </div>
+        </div>
+
         <!-- Banner flotante de notificacion estilo WhatsApp -->
-        <div id="wa-toast-banner" class="wa-toast-banner hidden">
-            <div class="wa-toast-icon">
+        <div id="wa-toast-banner" class="wa-toast-banner hidden" role="status" aria-live="polite">
+            <div class="wa-toast-icon" aria-hidden="true">
                 <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
                     <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z"/>
                 </svg>
             </div>
             <div class="wa-toast-body">
                 <div class="wa-toast-header">
-                    <span id="wa-toast-title" class="wa-toast-title">TARS • Antigravity</span>
+                    <span id="wa-toast-title" class="wa-toast-title">TARS - Antigravity</span>
                     <span class="wa-toast-time">ahora</span>
                 </div>
                 <div id="wa-toast-text" class="wa-toast-text">Nuevo mensaje recibido</div>
@@ -94,20 +109,20 @@
 
         <div id="audio-control-bar" class="audio-control-bar hidden">
             <div class="audio-info">
-                <span class="audio-pulse-dot"></span>
+                <span class="audio-pulse-dot" aria-hidden="true"></span>
                 <span id="audio-status-text">Elena hablando...</span>
             </div>
             <div class="audio-actions">
-                <button id="audio-pause-btn" class="audio-ctrl-btn" title="Pausar / Reanudar">
-                    <svg id="pause-icon" viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
+                <button id="audio-pause-btn" class="audio-ctrl-btn" type="button" title="Pausar / Reanudar" aria-label="Pausar o reanudar voz">
+                    <svg id="pause-icon" viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
                         <path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/>
                     </svg>
-                    <svg id="play-icon" viewBox="0 0 24 24" width="18" height="18" fill="currentColor" style="display:none;">
+                    <svg id="play-icon" viewBox="0 0 24 24" width="18" height="18" fill="currentColor" style="display:none;" aria-hidden="true">
                         <path d="M8 5v14l11-7z"/>
                     </svg>
                 </button>
-                <button id="audio-stop-btn" class="audio-ctrl-btn stop" title="Detener voz">
-                    <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
+                <button id="audio-stop-btn" class="audio-ctrl-btn stop" type="button" title="Detener voz" aria-label="Detener voz">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
                         <path d="M6 6h12v12H6z"/>
                     </svg>
                 </button>
@@ -127,15 +142,15 @@
         <footer class="app-footer">
             <div id="attachment-preview-bar" class="attachment-preview-bar hidden"></div>
             <div class="input-bar">
-                <input type="file" id="file-input" multiple accept="image/*,.pdf,.txt,.py,.js,.html,.css,.json,.md,.csv,.doc,.docx" style="position: absolute; opacity: 0; width: 1px; height: 1px; z-index: -1; pointer-events: none;">
+                <input type="file" id="file-input" class="sr-only-file-input" multiple accept="image/*,.pdf,.txt,.py,.js,.html,.css,.json,.md,.csv,.doc,.docx">
                 <label for="file-input" id="attach-btn" class="icon-btn attach-btn" title="Adjuntar imagen o documento" aria-label="Adjuntar imagen o documento">
-                    <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
+                    <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true">
                         <path d="M16.5 6v11.5c0 2.21-1.79 4-4 4s-4-1.79-4-4V5a2.5 2.5 0 0 1 5 0v10.5c0 .83-.67 1.5-1.5 1.5s-1.5-.67-1.5-1.5V6H9v9.5a3 3 0 0 0 6 0V5c0-2.21-1.79-4-4-4S7 2.79 7 5v12.5c0 3.04 2.46 5.5 5.5 5.5s5.5-2.46 5.5-5.5V6h-1.5z"/>
                     </svg>
                 </label>
-                <input type="text" id="text-input" placeholder="Escribe un mensaje o adjunta archivos..." autocomplete="off">
-                <button id="send-btn" class="icon-btn" title="Enviar mensaje">
-                    <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
+                <input type="text" id="text-input" placeholder="Escribe un mensaje o adjunta archivos..." autocomplete="off" enterkeyhint="send">
+                <button id="send-btn" class="icon-btn" type="button" title="Enviar mensaje" aria-label="Enviar mensaje">
+                    <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true">
                         <path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/>
                     </svg>
                 </button>
@@ -143,15 +158,15 @@
 
             <div class="mic-controls">
                 <div class="mic-row">
-                    <button id="mic-btn" class="mic-button" title="Presiona para hablar">
+                    <button id="mic-btn" class="mic-button" type="button" title="Presiona para hablar" aria-label="Grabar mensaje de voz">
                         <div class="pulse-ring"></div>
-                        <svg viewBox="0 0 24 24" width="32" height="32" fill="currentColor">
+                        <svg viewBox="0 0 24 24" width="30" height="30" fill="currentColor" aria-hidden="true">
                             <path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3z"/>
                             <path d="M17 11c0 2.76-2.24 5-5 5s-5-2.24-5-5H5c0 3.53 2.61 6.43 6 6.92V21h2v-3.08c3.39-.49 6-3.39 6-6.92h-2z"/>
                         </svg>
                     </button>
-                    <button id="cancel-proc-btn" class="cancel-proc-btn" title="Cortar grabación o procesamiento de IA">
-                        <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
+                    <button id="cancel-proc-btn" class="cancel-proc-btn" type="button" title="Cortar grabacion o procesamiento de IA" aria-label="Cortar procesamiento">
+                        <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true">
                             <path d="M6 6h12v12H6z"/>
                         </svg>
                         <span id="cancel-proc-label">Cortar</span>
@@ -163,17 +178,18 @@
     </div>
 
     <!-- Modal selector de PC (Multi-PC Tailscale / Local) -->
-    <div id="pcs-modal" class="chats-modal hidden">
+    <div id="pcs-modal" class="chats-modal hidden" role="dialog" aria-modal="true" aria-label="Elegir PC con Antigravity">
         <div class="chats-modal-overlay" id="pcs-modal-overlay"></div>
         <div class="chats-modal-card">
+            <div class="modal-drag-handle" aria-hidden="true"></div>
             <div class="chats-modal-header">
                 <div class="modal-title-group">
-                    <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
                         <path d="M20 18c1.1 0 1.99-.9 1.99-2L22 6c0-1.1-.9-2-2-2H4c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2H0v2h24v-2h-4zM4 6h16v10H4V6z"/>
                     </svg>
                     <h3>Elegir PC con Antigravity</h3>
                 </div>
-                <button id="pcs-modal-close" class="modal-close-btn" title="Cerrar">&times;</button>
+                <button id="pcs-modal-close" class="modal-close-btn" type="button" title="Cerrar" aria-label="Cerrar">&times;</button>
             </div>
             <div class="chats-list-container" id="pcs-list">
                 <div class="loading-chats">Buscando tus PCs en Tailscale...</div>
@@ -181,27 +197,28 @@
             <div class="add-pc-form">
                 <input type="text" id="custom-pc-name" placeholder="Nombre (ej. PC Escritorio)" autocomplete="off">
                 <input type="text" id="custom-pc-ip" placeholder="IP Tailscale o Local" autocomplete="off">
-                <button id="add-custom-pc-btn" class="quick-nav-btn add-pc-submit-btn">+ Agregar</button>
+                <button id="add-custom-pc-btn" class="quick-nav-btn add-pc-submit-btn" type="button">+ Agregar PC</button>
             </div>
         </div>
     </div>
 
     <!-- Modal selector de modelos de IA de Antigravity -->
-    <div id="models-modal" class="chats-modal hidden">
+    <div id="models-modal" class="chats-modal hidden" role="dialog" aria-modal="true" aria-label="Elegir Modelo de IA">
         <div class="chats-modal-overlay" id="models-modal-overlay"></div>
         <div class="chats-modal-card">
+            <div class="modal-drag-handle" aria-hidden="true"></div>
             <div class="chats-modal-header">
                 <div class="modal-title-group">
-                    <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
                         <path d="M12 2a2 2 0 0 1 2 2c0 .74-.4 1.39-1 1.73V7h1a7 7 0 0 1 7 7h1a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-1v1a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-1H2a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1h1a7 7 0 0 1 7-7h1V5.73c-.6-.34-1-.99-1-1.73a2 2 0 0 1 2-2zm-3 9a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm6 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"/>
                     </svg>
                     <h3>Elegir Modelo de IA</h3>
                 </div>
-                <button id="models-modal-close" class="modal-close-btn" title="Cerrar">&times;</button>
+                <button id="models-modal-close" class="modal-close-btn" type="button" title="Cerrar" aria-label="Cerrar">&times;</button>
             </div>
             <div class="brain-selector hidden" id="brain-selector">
-                <button id="brain-open-btn" class="brain-btn" data-cerebro="opencode" title="Cerebro OpenCode">OpenCode</button>
-                <button id="brain-agy-btn" class="brain-btn" data-cerebro="antigravity" title="Cerebro Antigravity">Antigravity</button>
+                <button id="brain-open-btn" class="brain-btn" type="button" data-cerebro="opencode" title="Cerebro OpenCode">OpenCode</button>
+                <button id="brain-agy-btn" class="brain-btn" type="button" data-cerebro="antigravity" title="Cerebro Antigravity">Antigravity</button>
             </div>
             <div class="chats-list-container" id="models-list">
                 <div class="loading-chats">Consultando modelos disponibles...</div>
@@ -210,35 +227,36 @@
     </div>
 
     <!-- Modal selector de chats de Antigravity -->
-    <div id="chats-modal" class="chats-modal hidden">
+    <div id="chats-modal" class="chats-modal hidden" role="dialog" aria-modal="true" aria-label="Chats">
         <div class="chats-modal-overlay" id="chats-modal-overlay"></div>
         <div class="chats-modal-card">
+            <div class="modal-drag-handle" aria-hidden="true"></div>
             <div class="chats-modal-header">
                 <div class="modal-title-group">
-                    <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
                         <path d="M20 2H4c-1.1 0-1.99.9-1.99 2L2 22l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-2 12H6v-2h12v2zm0-3H6V9h12v2zm0-3H6V6h12v2z"/>
                     </svg>
                     <h3>Chats</h3>
                 </div>
-                <button id="chats-modal-close" class="modal-close-btn" title="Cerrar">&times;</button>
+                <button id="chats-modal-close" class="modal-close-btn" type="button" title="Cerrar" aria-label="Cerrar">&times;</button>
             </div>
             <div class="brain-selector hidden" id="chats-brain-selector">
-                <button id="chats-tab-agy" class="brain-btn chats-brain-tab active" data-tab="antigravity">Antigravity</button>
-                <button id="chats-tab-open" class="brain-btn chats-brain-tab" data-tab="opencode">OpenCode</button>
+                <button id="chats-tab-agy" class="brain-btn chats-brain-tab active" type="button" data-tab="antigravity">Antigravity</button>
+                <button id="chats-tab-open" class="brain-btn chats-brain-tab" type="button" data-tab="opencode">OpenCode</button>
             </div>
             <div class="chats-modal-quick-nav">
-                <button id="new-chat-btn" class="quick-nav-btn new-chat-btn" title="Crear nueva conversacion en Antigravity">+ Nuevo Chat</button>
-                <button id="prev-chat-btn" class="quick-nav-btn" title="Ir al chat anterior">
-                    <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z"/></svg>
-                    Anterior
+                <button id="new-chat-btn" class="quick-nav-btn new-chat-btn" type="button" title="Crear nueva conversacion en Antigravity">+ Nuevo</button>
+                <button id="prev-chat-btn" class="quick-nav-btn" type="button" title="Ir al chat anterior">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z"/></svg>
+                    <span>Anterior</span>
                 </button>
-                <button id="next-chat-btn" class="quick-nav-btn" title="Ir al chat siguiente">
-                    Siguiente
-                    <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg>
+                <button id="next-chat-btn" class="quick-nav-btn" type="button" title="Ir al chat siguiente">
+                    <span>Siguiente</span>
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg>
                 </button>
             </div>
             <div class="chats-search-bar">
-                <input type="text" id="chats-search-input" placeholder="Buscar conversacion o proyecto..." autocomplete="off">
+                <input type="text" id="chats-search-input" class="chats-search-input" placeholder="Buscar conversacion o proyecto..." autocomplete="off">
             </div>
             <div class="chats-list-container" id="chats-list">
                 <div class="loading-chats">Buscando chats abiertos...</div>
@@ -247,104 +265,108 @@
     </div>
 
     <!-- Modal selector de Modo Local vs Remoto -->
-    <div id="local-mode-modal" class="chats-modal hidden">
+    <div id="local-mode-modal" class="chats-modal hidden" role="dialog" aria-modal="true" aria-label="Elegir conexion Local o Tailscale">
         <div class="chats-modal-overlay" id="local-mode-modal-overlay"></div>
         <div class="chats-modal-card">
+            <div class="modal-drag-handle" aria-hidden="true"></div>
             <div class="chats-modal-header">
                 <div class="modal-title-group">
-                    <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
                         <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z"/>
                     </svg>
-                    <h3>Elegí tu conexión: Local o Tailscale</h3>
+                    <h3>Conexion: Red Local o Tailscale</h3>
                 </div>
-                <button id="local-mode-modal-close" class="modal-close-btn" title="Cerrar">&times;</button>
+                <button id="local-mode-modal-close" class="modal-close-btn" type="button" title="Cerrar" aria-label="Cerrar">&times;</button>
             </div>
-            <div class="connection-mode-options">
-                <div class="connection-mode-card" id="choose-local-mode-card">
-                    <div class="mode-card-icon local-icon">
-                        <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor">
-                            <path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/>
-                        </svg>
+            <div class="local-mode-scroll">
+                <div class="connection-mode-options">
+                    <div class="connection-mode-card" id="choose-local-mode-card" role="button" tabindex="0">
+                        <div class="mode-card-icon local-icon" aria-hidden="true">
+                            <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor">
+                                <path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/>
+                            </svg>
+                        </div>
+                        <div class="mode-card-body">
+                            <div class="mode-card-title">Red Local - En Casa</div>
+                            <div class="mode-card-desc" id="local-mode-card-desc">Conectar directo por WiFi local sin usar Tailscale.</div>
+                        </div>
+                        <div class="mode-card-badge" id="badge-local-active">Conectado</div>
                     </div>
-                    <div class="mode-card-body">
-                        <div class="mode-card-title">Estoy en Red Local - En Casa</div>
-                        <div class="mode-card-desc" id="local-mode-card-desc">Conectar directo por WiFi de casa sin usar Tailscale.</div>
+
+                    <div class="connection-mode-card" id="choose-remote-mode-card" role="button" tabindex="0">
+                        <div class="mode-card-icon remote-icon" aria-hidden="true">
+                            <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor">
+                                <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z"/>
+                            </svg>
+                        </div>
+                        <div class="mode-card-body">
+                            <div class="mode-card-title">Tailscale - Fuera de Casa</div>
+                            <div class="mode-card-desc" id="remote-mode-card-desc">Conectar por tu red privada de Tailscale.</div>
+                        </div>
+                        <div class="mode-card-badge" id="badge-remote-active">Conectado</div>
                     </div>
-                    <div class="mode-card-badge" id="badge-local-active">Conectado</div>
+                </div>
+                <div id="local-mode-direct-link-container" class="local-mode-notice hidden">
+                    <span id="local-mode-notice-text">Estas conectado por Tailscale.</span>
+                    <a id="local-mode-direct-link" href="#" class="quick-nav-btn">Conectar directo</a>
                 </div>
 
-                <div class="connection-mode-card" id="choose-remote-mode-card">
-                    <div class="mode-card-icon remote-icon">
-                        <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor">
-                            <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z"/>
-                        </svg>
+                <!-- Codigo QR para escanear y conectar con el celular al instante -->
+                <div class="qr-connection-container" id="qr-connection-container">
+                    <div class="qr-title">Escanear QR para vincular celular</div>
+                    <div class="qr-subtitle">Apunta la camara o la app Android de TARS a este codigo para conectar al instante:</div>
+                    <div id="qr-image-wrapper" class="qr-image-wrapper">
+                        <img id="connection-qr-img" class="qr-img" src="" alt="Codigo QR de Conexion" />
+                        <span id="qr-loading-label" class="qr-loading-label">Generando codigo QR...</span>
                     </div>
-                    <div class="mode-card-body">
-                        <div class="mode-card-title">Tengo activado Tailscale - Fuera de Casa</div>
-                        <div class="mode-card-desc" id="remote-mode-card-desc">Conectar por la red privada de Tailscale.</div>
-                    </div>
-                    <div class="mode-card-badge" id="badge-remote-active">Conectado</div>
+                    <div id="qr-url-caption" class="qr-url-caption"></div>
                 </div>
-            </div>
-            <div id="local-mode-direct-link-container" class="local-mode-notice hidden">
-                <span id="local-mode-notice-text">Estás conectado por Tailscale.</span>
-                <a id="local-mode-direct-link" href="#" class="quick-nav-btn">Conectar directo</a>
-            </div>
-
-            <!-- Codigo QR para escanear y conectar con el celular al instante -->
-            <div class="qr-connection-container" id="qr-connection-container" style="margin-top: 16px; padding: 14px; background: rgba(15, 23, 42, 0.6); border: 1px solid #334155; border-radius: 12px; text-align: center;">
-                <div style="font-size: 13px; font-weight: 600; color: #f8fafc; margin-bottom: 6px;">Escanear QR para conectar Celular</div>
-                <div style="font-size: 11px; color: #94a3b8; margin-bottom: 12px;">Apunta la cámara del celular a este código para abrir TARS al instante:</div>
-                <div id="qr-image-wrapper" style="display: flex; justify-content: center; align-items: center; min-height: 140px;">
-                    <img id="connection-qr-img" src="" alt="Código QR de Conexión" style="max-width: 170px; max-height: 170px; border-radius: 8px; border: 4px solid #ffffff; display: none;" />
-                    <span id="qr-loading-label" style="font-size: 11px; color: #64748b;">Generando código QR...</span>
-                </div>
-                <div id="qr-url-caption" style="margin-top: 10px; font-size: 11px; font-family: monospace; color: #38bdf8; word-break: break-all;"></div>
             </div>
         </div>
     </div>
 
     <!-- Modal Guia Rapida e Instrucciones para nuevos usuarios -->
-    <div id="guide-modal" class="chats-modal hidden">
+    <div id="guide-modal" class="chats-modal hidden" role="dialog" aria-modal="true" aria-label="Guia de Inicio Rapido de TARS">
         <div class="chats-modal-overlay" id="guide-modal-overlay"></div>
         <div class="chats-modal-card">
+            <div class="modal-drag-handle" aria-hidden="true"></div>
             <div class="chats-modal-header">
                 <div class="modal-title-group">
-                    <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
                         <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 17h-2v-2h2v2zm2.07-7.75l-.9.92C13.45 12.9 13 13.5 13 15h-2v-.5c0-1.1.45-2.1 1.17-2.83l1.24-1.26c.37-.36.59-.86.59-1.41 0-1.1-.9-2-2-2s-2 .9-2 2H7c0-2.76 2.24-5 5-5s5 2.24 5 5c0 1.04-.42 1.99-1.07 2.75z"/>
                     </svg>
-                    <h3>Guía de Inicio Rápido de TARS</h3>
+                    <h3>Guia de Inicio Rapido de TARS</h3>
                 </div>
-                <button id="guide-modal-close" class="modal-close-btn" title="Cerrar">&times;</button>
+                <button id="guide-modal-close" class="modal-close-btn" type="button" title="Cerrar" aria-label="Cerrar">&times;</button>
             </div>
             <div class="guide-modal-content">
                 <div class="guide-step">
-                    <h4>1. ¿Qué es TARS AI?</h4>
-                    <p>TARS es tu asistente de inteligencia artificial personal conectado a tu computadora Linux y al entorno de desarrollo Antigravity. Te permite hablar por voz, dictar código, ejecutar tareas y recibir respuestas con voz natural.</p>
+                    <h4>1. Que es TARS AI</h4>
+                    <p>TARS es tu asistente de inteligencia artificial personal conectado a tu PC Linux y a Antigravity. Te permite hablar por voz, iniciar llamadas bidireccionales, dictar codigo, cambiar modelos y controlar tareas en tiempo real.</p>
                 </div>
                 <div class="guide-step">
-                    <h4>2. Conexión de tu Celular con la PC - Red Local y Tailscale</h4>
-                    <p>Asegúrate de que el servidor TARS esté activo en tu PC: <span class="guide-code">systemctl --user start tars-web</span></p>
-                    <p><strong>• Opción 1: Red Local Wi-Fi (en tu casa u oficina)</strong></p>
-                    <p>1. Conecta tu celular al mismo Wi-Fi de tu casa.</p>
+                    <h4>2. Conexion del celular con la PC (Red Local y Tailscale)</h4>
+                    <p>Asegurate de que el servidor TARS este activo en tu PC: <span class="guide-code">systemctl --user start tars-web</span></p>
+                    <p><strong>Opcion 1: Red Local Wi-Fi (en tu casa u oficina)</strong></p>
+                    <p>1. Conecta tu celular al mismo Wi-Fi que tu PC.</p>
                     <p>2. En tu PC Linux abre la terminal y escribe: <span class="guide-code">hostname -I</span></p>
-                    <p>3. Escanea el codigo QR de arriba o abre <span class="guide-code">https://tu-ip:8443</span> en tu celular. Al usar la app Android, el QR vincula automaticamente el token y el certificado local.</p>
-                    <p><strong>• Opción 2: Tailscale (conexión remota segura desde cualquier lugar)</strong></p>
-                    <p>1. Instala Tailscale en tu PC y en tu celular (gratuito) e inicia sesión con la misma cuenta.</p>
-                    <p>2. En tu PC escribe en la terminal: <span class="guide-code">tailscale ip -4</span> (ej. <em>100.x.y.z</em>).</p>
-                    <p>3. En tu celular entra a: <span class="guide-code">https://100.x.y.z:8443</span>. ¡Listo! Podrás usar TARS por datos móviles o fuera de tu casa.</p>
+                    <p>3. Escanea el codigo QR desde <strong>Extras &gt; Red</strong> o abre <span class="guide-code">https://tu-ip:8443</span>. En la app Android, el QR vincula automaticamente el token y el certificado TLS.</p>
+                    <p><strong>Opcion 2: Tailscale (acceso remoto seguro)</strong></p>
+                    <p>1. Instala Tailscale en tu PC y en tu celular e inicia sesion con la misma cuenta.</p>
+                    <p>2. En tu PC escribe: <span class="guide-code">tailscale ip -4</span> (ej. <em>100.x.y.z</em>).</p>
+                    <p>3. Abre <span class="guide-code">https://100.x.y.z:8443</span> para controlar tu PC desde datos moviles.</p>
                 </div>
                 <div class="guide-step">
-                    <h4>3. Modos de Escucha en la PC</h4>
-                    <p>Puedes alternar los 3 modos tocando el botón <strong>AUTO / BOTON / MUTE</strong> en la barra superior:</p>
-                    <p>• <strong>Modo Verde (AUTO)</strong>: Manos libres continuo. Di <em>"Hola TARS"</em> en tu habitación y empezará a escucharte automáticamente.</p>
-                    <p>• <strong>Modo Amarillo (BOTON)</strong>: Modo Walkie-Talkie. Se activa presionando la tecla <span class="guide-code">F12</span> en la PC o el micrófono en la app.</p>
-                    <p>• <strong>Modo Rojo (MUTE)</strong>: Silencio total. Micrófonos de la PC cerrados para máxima privacidad.</p>
+                    <h4>3. Modos de escucha en la PC (Menu Extras)</h4>
+                    <p>Desde <strong>Extras</strong> puedes alternar los 3 modos de escucha de la PC:</p>
+                    <p><strong>AUTO (Verde)</strong>: Manos libres continuo. Di <em>"Hola TARS"</em> cerca de tu PC para activar la escucha.</p>
+                    <p><strong>BOTON (Amarillo)</strong>: Modo Walkie-Talkie activado con <span class="guide-code">F12</span> en la PC o el microfono movil.</p>
+                    <p><strong>MUTE (Rojo)</strong>: Microfonos de la PC cerrados para maxima privacidad.</p>
                 </div>
                 <div class="guide-step">
-                    <h4>4. Notificaciones y Audio</h4>
-                    <p>• Puedes silenciar la voz en la PC con el botón <strong>PC</strong> o la del celular con el botón <strong>Voz</strong>.</p>
-                    <p>• Activa el botón <strong>ON / Notificaciones</strong> para recibir avisos flotantes tipo WhatsApp cuando TARS termine de responderte.</p>
+                    <h4>4. Notificaciones, Audio y Llamada</h4>
+                    <p>En <strong>Extras</strong> puedes silenciar el <strong>Audio PC</strong>, la <strong>Voz Cel</strong> o activar las <strong>Notificaciones</strong>.</p>
+                    <p>Usa el boton <strong>Llamada</strong> en la barra superior para conversar por voz en tiempo real (con altavoz o auricular).</p>
                 </div>
             </div>
         </div>
@@ -356,14 +378,14 @@
         <div class="voice-call-card">
             <div class="voice-call-header">
                 <span id="voice-call-status-pill" class="voice-call-status-pill connecting">
-                    <span class="voice-call-status-dot"></span>
+                    <span class="voice-call-status-dot" aria-hidden="true"></span>
                     <span id="voice-call-status-text">Conectando</span>
                 </span>
             </div>
             <div class="voice-call-center">
                 <div id="voice-call-avatar" class="voice-call-avatar connecting">
                     <div class="voice-call-ring"></div>
-                    <svg viewBox="0 0 24 24" width="44" height="44" fill="currentColor">
+                    <svg viewBox="0 0 24 24" width="44" height="44" fill="currentColor" aria-hidden="true">
                         <path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3z"/>
                         <path d="M17 11c0 2.76-2.24 5-5 5s-5-2.24-5-5H5c0 3.53 2.61 6.43 6 6.92V21h2v-3.08c3.39-.49 6-3.39 6-6.92h-2z"/>
                     </svg>
@@ -375,11 +397,11 @@
             <div class="voice-call-actions">
                 <button id="voice-call-mute-btn" class="voice-call-action-btn mute-btn" type="button" title="Silenciar microfono" aria-label="Silenciar microfono">
                     <span class="voice-call-btn-circle">
-                        <svg id="voice-call-mic-on-icon" viewBox="0 0 24 24" width="24" height="24" fill="currentColor">
+                        <svg id="voice-call-mic-on-icon" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true">
                             <path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3z"/>
                             <path d="M17 11c0 2.76-2.24 5-5 5s-5-2.24-5-5H5c0 3.53 2.61 6.43 6 6.92V21h2v-3.08c3.39-.49 6-3.39 6-6.92h-2z"/>
                         </svg>
-                        <svg id="voice-call-mic-off-icon" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" style="display: none;">
+                        <svg id="voice-call-mic-off-icon" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" style="display: none;" aria-hidden="true">
                             <path d="M19 11h-1.7c0 .74-.16 1.43-.43 2.05l1.23 1.23c.56-.98.9-2.09.9-3.28zm-4.02.17c0-.06.02-.11.02-.17V5c0-1.66-1.34-3-3-3S9 3.34 9 5v.18l5.98 5.99zM4.27 3L3 4.27l6.01 6.01V11c0 1.66 1.33 3 2.99 3 .22 0 .44-.03.65-.08l1.66 1.66c-.71.33-1.5.52-2.31.52-2.76 0-5.3-2.1-5.3-5.1H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c.91-.13 1.77-.45 2.54-.9L19.73 21 21 19.73 4.27 3z"/>
                         </svg>
                     </span>
@@ -387,10 +409,10 @@
                 </button>
                 <button id="voice-call-speaker-btn" class="voice-call-action-btn speaker-btn is-speaker-on" type="button" title="Cambiar entre Altavoz y Auricular" aria-label="Altavoz o Auricular">
                     <span class="voice-call-btn-circle">
-                        <svg id="voice-call-speaker-on-icon" viewBox="0 0 24 24" width="22" height="22" fill="currentColor">
+                        <svg id="voice-call-speaker-on-icon" viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true">
                             <path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/>
                         </svg>
-                        <svg id="voice-call-earpiece-icon" viewBox="0 0 24 24" width="22" height="22" fill="currentColor" style="display: none;">
+                        <svg id="voice-call-earpiece-icon" viewBox="0 0 24 24" width="22" height="22" fill="currentColor" style="display: none;" aria-hidden="true">
                             <path d="M6.62 10.79a15.05 15.05 0 0 0 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1-9.39 0-17-7.61-17-17 0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z"/>
                         </svg>
                     </span>
@@ -398,7 +420,7 @@
                 </button>
                 <button id="voice-call-agent-mute-btn" class="voice-call-action-btn agent-mute-btn" type="button" title="Silenciar voz de Antigravity" aria-label="Silenciar agente">
                     <span class="voice-call-btn-circle">
-                        <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor">
+                        <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true">
                             <path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02z"/>
                         </svg>
                     </span>
@@ -406,7 +428,7 @@
                 </button>
                 <button id="voice-call-hangup-btn" class="voice-call-action-btn hangup-btn" type="button" title="Colgar llamada" aria-label="Colgar">
                     <span class="voice-call-btn-circle">
-                        <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor">
+                        <svg viewBox="0 0 24 24" width="26" height="26" fill="currentColor" aria-hidden="true">
                             <path d="M12 9c-1.6 0-3.15.25-4.6.72v3.1c0 .39-.23.74-.56.9-.98.49-1.87 1.12-2.66 1.85-.18.18-.43.28-.7.28-.28 0-.53-.11-.71-.29L.29 13.08c-.18-.17-.29-.42-.29-.7 0-.28.11-.53.29-.71C3.34 8.78 7.46 7 12 7s8.66 1.78 11.71 4.67c.18.18.29.43.29.71 0 .28-.11.53-.29.71l-2.48 2.48c-.18.18-.43.29-.71.29-.27 0-.52-.11-.7-.28-.79-.74-1.69-1.36-2.67-1.85-.33-.16-.56-.5-.56-.9v-3.1C15.15 9.25 13.6 9 12 9z"/>
                         </svg>
                     </span>
@@ -417,80 +439,108 @@
     </div>
 
     <!-- Modal Ajustes de PC, Conexion y Extras (OpenCode opcional) -->
-    <div id="extras-modal" class="chats-modal hidden">
+    <div id="extras-modal" class="chats-modal hidden" role="dialog" aria-modal="true" aria-label="Ajustes y Extras">
         <div class="chats-modal-overlay" id="extras-modal-overlay"></div>
         <div class="chats-modal-card">
+            <div class="modal-drag-handle" aria-hidden="true"></div>
             <div class="chats-modal-header">
                 <div class="modal-title-group">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
+                        <path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.49.49 0 0 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/>
+                    </svg>
                     <h3>Ajustes y Extras</h3>
                 </div>
-                <button id="extras-modal-close" class="modal-close-btn" title="Cerrar">&times;</button>
+                <button id="extras-modal-close" class="modal-close-btn" type="button" title="Cerrar" aria-label="Cerrar">&times;</button>
             </div>
             <div class="extras-modal-content">
                 <div class="extras-section-title">Control de PC y Audio</div>
-                <div class="header-toggles extras-toggles-grid">
-                    <button id="pc-mode-btn" class="pc-mode-toggle-btn mode-auto" title="Cambiar modo de escucha de la PC" aria-label="Modo de escucha PC">
-                        <span class="status-indicator online" id="pc-mode-indicator"></span>
-                        <span id="pc-mode-label">AUTO</span>
+                <div class="extras-toggles-grid">
+                    <button id="pc-mode-btn" class="pc-mode-toggle-btn mode-auto" type="button" title="Cambiar modo de escucha de la PC" aria-label="Modo de escucha PC">
+                        <span class="status-indicator online" id="pc-mode-indicator" aria-hidden="true"></span>
+                        <span id="pc-mode-label">PC: AUTO</span>
                     </button>
-                    <button id="notify-toggle-btn" class="pc-sound-toggle-btn notify-btn" title="Alternar notificaciones de TARS" aria-label="Notificaciones">
-                        <span id="notify-btn-label" class="pc-sound-label">Notif ON</span>
+                    <button id="notify-toggle-btn" class="pc-sound-toggle-btn notify-btn" type="button" title="Alternar notificaciones de TARS" aria-label="Notificaciones">
+                        <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true">
+                            <path d="M12 22c1.1 0 2-.9 2-2h-4c0 1.1.89 2 2 2zm6-6v-5c0-3.07-1.64-5.64-4.5-6.32V4c0-.83-.67-1.5-1.5-1.5s-1.5.67-1.5 1.5v.68C7.63 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2z"/>
+                        </svg>
+                        <span id="notify-btn-label" class="pc-sound-label">Notif: ON</span>
                     </button>
-                    <button id="mobile-voice-toggle-btn" class="pc-sound-toggle-btn" title="Silenciar / Activar voz en el celular" aria-label="Voz en el celular">
-                        <svg id="mobile-voice-on-icon" viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02z"/></svg>
-                        <svg id="mobile-voice-off-icon" viewBox="0 0 24 24" width="14" height="14" fill="currentColor" style="display: none;"><path d="M4.27 3L3 4.27l4.73 4.73H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06c1.38-.31 2.63-.95 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3z"/></svg>
-                        <span id="mobile-voice-label" class="pc-sound-label">Voz Cel</span>
+                    <button id="mobile-voice-toggle-btn" class="pc-sound-toggle-btn" type="button" title="Silenciar / Activar voz en el celular" aria-label="Voz en el celular">
+                        <svg id="mobile-voice-on-icon" viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02z"/></svg>
+                        <svg id="mobile-voice-off-icon" viewBox="0 0 24 24" width="15" height="15" fill="currentColor" style="display: none;" aria-hidden="true"><path d="M4.27 3L3 4.27l4.73 4.73H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06c1.38-.31 2.63-.95 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3z"/></svg>
+                        <span id="mobile-voice-label" class="pc-sound-label">Voz Cel: ON</span>
                     </button>
-                    <button id="pc-sound-toggle-btn" class="pc-sound-toggle-btn" title="Silenciar / Activar audio en PC" aria-label="Silenciar audio en PC">
-                        <svg id="pc-sound-on-icon" viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02z"/></svg>
-                        <svg id="pc-sound-off-icon" viewBox="0 0 24 24" width="14" height="14" fill="currentColor" style="display: none;"><path d="M4.27 3L3 4.27l4.73 4.73H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06c1.38-.31 2.63-.95 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3z"/></svg>
-                        <span class="pc-sound-label">Audio PC</span>
+                    <button id="pc-sound-toggle-btn" class="pc-sound-toggle-btn" type="button" title="Silenciar / Activar audio en PC" aria-label="Silenciar audio en PC">
+                        <svg id="pc-sound-on-icon" viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02z"/></svg>
+                        <svg id="pc-sound-off-icon" viewBox="0 0 24 24" width="15" height="15" fill="currentColor" style="display: none;" aria-hidden="true"><path d="M4.27 3L3 4.27l4.73 4.73H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06c1.38-.31 2.63-.95 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3z"/></svg>
+                        <span class="pc-sound-label">Audio PC: ON</span>
                     </button>
-                    <button id="wake-word-toggle-btn" class="pc-sound-toggle-btn wake-word-btn" title="Escucha manos libres Hola TARS" aria-label="Hola TARS">
-                        <span id="wake-word-btn-label" class="pc-sound-label">Hola TARS</span>
+                    <button id="wake-word-toggle-btn" class="pc-sound-toggle-btn wake-word-btn" type="button" title="Escucha manos libres Hola TARS" aria-label="Hola TARS">
+                        <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true">
+                            <path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5-3c0 2.76-2.24 5-5 5s-5-2.24-5-5H5c0 3.53 2.61 6.43 6 6.92V21h2v-3.08c3.39-.49 6-3.39 6-6.92h-2z"/>
+                        </svg>
+                        <span id="wake-word-btn-label" class="pc-sound-label">Hola TARS: OFF</span>
                     </button>
-                    <button id="local-mode-toggle-btn" class="pc-sound-toggle-btn local-mode-btn" title="Red Local / Tailscale / QR" aria-label="Modo de conexion">
-                        <span id="local-mode-btn-label" class="pc-sound-label">LOCAL / QR</span>
+                    <button id="local-mode-toggle-btn" class="pc-sound-toggle-btn local-mode-btn" type="button" title="Red Local / Tailscale / QR" aria-label="Modo de conexion">
+                        <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true">
+                            <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z"/>
+                        </svg>
+                        <span id="local-mode-btn-label" class="pc-sound-label">Red: LOCAL</span>
                     </button>
-                    <button id="guide-btn" class="pc-sound-toggle-btn guide-btn" title="Guia rapida" aria-label="Ayuda">
+                    <button id="guide-btn" class="pc-sound-toggle-btn guide-btn" type="button" title="Guia rapida" aria-label="Ayuda">
+                        <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true">
+                            <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 17h-2v-2h2v2zm2.07-7.75l-.9.92C13.45 12.9 13 13.5 13 15h-2v-.5c0-1.1.45-2.1 1.17-2.83l1.24-1.26c.37-.36.59-.86.59-1.41 0-1.1-.9-2-2-2s-2 .9-2 2H7c0-2.76 2.24-5 5-5s5 2.24 5 5c0 1.04-.42 1.99-1.07 2.75z"/>
+                        </svg>
                         <span class="pc-sound-label">Guia</span>
                     </button>
-                    <button id="pwa-install-btn" class="pc-sound-toggle-btn install-btn" title="Instalar TARS como App" aria-label="Instalar App">
+                    <button id="pwa-install-btn" class="pc-sound-toggle-btn install-btn" type="button" title="Instalar TARS como App" aria-label="Instalar App">
+                        <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true">
+                            <path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/>
+                        </svg>
                         <span class="pc-sound-label">Instalar App</span>
                     </button>
-                    <button id="android-qr-scan-btn" class="pc-sound-toggle-btn hidden" title="Escanear codigo QR desde el celular" aria-label="Escanear QR">
+                    <button id="android-qr-scan-btn" class="pc-sound-toggle-btn hidden" type="button" title="Escanear codigo QR desde el celular" aria-label="Escanear QR">
+                        <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true">
+                            <path d="M3 11h8V3H3v8zm2-6h4v4H5V5zm8-2v8h8V3h-8zm6 6h-4V5h4v4zM3 21h8v-8H3v8zm2-6h4v4H5v-4zm13 2h-2v2h2v2h2v-4h-2zm-4-4h2v2h-2v-2zm2 2h2v2h-2v-2zm-2 4h2v2h-2v-2zm4-6h2v2h-2v-2z"/>
+                        </svg>
                         <span class="pc-sound-label">Escanear QR</span>
                     </button>
                 </div>
-                <div class="extras-section-title" style="margin-top: 14px;">Control de Pantalla (FreeFall)</div>
+
+                <div class="extras-section-title">Control de Pantalla (FreeFall)</div>
                 <div class="extras-opencode-box">
                     <div class="extras-opencode-info">
                         <strong>Modo Drive (Mouse y Teclado)</strong>
                         <span>Autoriza a Antigravity a mover el mouse y escribir en la PC. Doble Esc detiene todo al instante.</span>
                     </div>
-                    <button id="extra-freefall-toggle" class="quick-nav-btn" type="button">Dry-Run</button>
+                    <button id="extra-freefall-toggle" class="quick-nav-btn extras-action-btn" type="button" aria-pressed="false">Dry-Run</button>
                 </div>
-                <div class="extras-section-title" style="margin-top: 14px;">Integracion Extra (Opcional)</div>
+
+                <div class="extras-section-title">Integracion Extra (Opcional)</div>
                 <div class="extras-opencode-box">
                     <div class="extras-opencode-info">
                         <strong>Modo OpenCode</strong>
                         <span>Mantiene OpenCode separado como extra opcional para chats y modelos secundarios.</span>
                     </div>
-                    <button id="extra-opencode-toggle" class="quick-nav-btn" type="button">Desactivado</button>
+                    <button id="extra-opencode-toggle" class="quick-nav-btn extras-action-btn" type="button" aria-pressed="false">Desactivado</button>
                 </div>
             </div>
         </div>
     </div>
 
     <!-- Modal de Permisos de Antigravity (Turbo / Review) -->
-    <div id="permissions-modal" class="chats-modal hidden">
+    <div id="permissions-modal" class="chats-modal hidden" role="dialog" aria-modal="true" aria-label="Permisos de Ejecucion">
         <div class="chats-modal-overlay" id="permissions-modal-overlay"></div>
         <div class="chats-modal-card">
+            <div class="modal-drag-handle" aria-hidden="true"></div>
             <div class="chats-modal-header">
                 <div class="modal-title-group">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
+                        <path d="M7 2v11h3v9l7-12h-4l4-8z"/>
+                    </svg>
                     <h3>Permisos de Ejecucion (Turbo)</h3>
                 </div>
-                <button id="permissions-modal-close" class="modal-close-btn" title="Cerrar">&times;</button>
+                <button id="permissions-modal-close" class="modal-close-btn" type="button" title="Cerrar" aria-label="Cerrar">&times;</button>
             </div>
             <div class="chats-list-container" id="permissions-list">
                 <div class="loading-chats">Consultando modos de permisos...</div>
@@ -499,19 +549,23 @@
     </div>
 
     <!-- Modal de Comandos Slash de Antigravity -->
-    <div id="slash-modal" class="chats-modal hidden">
+    <div id="slash-modal" class="chats-modal hidden" role="dialog" aria-modal="true" aria-label="Comandos de Antigravity">
         <div class="chats-modal-overlay" id="slash-modal-overlay"></div>
         <div class="chats-modal-card">
+            <div class="modal-drag-handle" aria-hidden="true"></div>
             <div class="chats-modal-header">
                 <div class="modal-title-group">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
+                        <path d="M20 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zM7.5 16l-1.4-1.4L9.7 11 6.1 7.4 7.5 6l5 5-5 5zm9.5 0h-5v-2h5v2z"/>
+                    </svg>
                     <h3>Comandos de Antigravity</h3>
                 </div>
-                <button id="slash-modal-close" class="modal-close-btn" title="Cerrar">&times;</button>
+                <button id="slash-modal-close" class="modal-close-btn" type="button" title="Cerrar" aria-label="Cerrar">&times;</button>
             </div>
             <div class="chats-list-container" id="slash-list"></div>
         </div>
     </div>
 
-    <script src="/static/app.js?v=9.3"></script>
+    <script src="/static/app.js?v=9.4"></script>
 </body>
 </html>
